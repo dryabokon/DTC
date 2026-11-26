@@ -14,7 +14,10 @@ if not exist "%PY%" (
     exit /b 1
 )
 SET "DEFAULTS="
-echo.%* | findstr /C:"--source" >NUL || SET "DEFAULTS=--source campus"
+:: no --source: campus if its video is in videos\ (the store is not in git), else the webcam
+SET "DEFSRC=camera"
+if exist "%~dp0videos\mot15\PETS09-S2L1\" SET "DEFSRC=campus"
+echo.%* | findstr /C:"--source" >NUL || SET "DEFAULTS=--source %DEFSRC%"
 cd /d "%~dp0src"
 "%PY%" main.py %DEFAULTS% %*
 exit /b %ERRORLEVEL%

@@ -16,7 +16,8 @@ fi
 DEFAULTS=()
 case " $* " in
     *" --source "*|*" --source="*|*" --list-sources "*) ;;
-    *) DEFAULTS=(--source campus) ;;
+    *) if [ -d "$ROOT/videos/mot15/PETS09-S2L1" ]; then DEFAULTS=(--source campus)   # the store is not in git
+       else DEFAULTS=(--source camera); fi ;;
 esac
 cd "$ROOT/src" || exit 1
 exec "$PY" main.py "${DEFAULTS[@]}" "$@"
