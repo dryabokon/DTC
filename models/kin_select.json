@@ -1,0 +1,63 @@
+{
+ "features": [
+  "d_amp",
+  "d_size",
+  "d_speed",
+  "d_turn",
+  "d_straight",
+  "d_pos",
+  "gap"
+ ],
+ "pool": "all training videos",
+ "videos": [
+  "full_truncated/01_спостереження_з_авто2_після_пострілу_з_авто1",
+  "full_truncated/02_2026_08_19_00_58_Помилка_оператора",
+  "full_truncated/113(933)_2026-08-12_3й_Пуск_ПРОМАХ_ПЛАТФОРМА 5 метрів",
+  "full_truncated/13_2025_12_31_00_29_Уражено_10сек",
+  "full_truncated/14_2025_12_31_00_31_Уражено_13сек",
+  "full_truncated/1_2025_12_17_12_50_помилка_оператора",
+  "full_truncated/1_2025_12_19_18_56_НЕ_ПРАЦЮЄ_ГІРОСКОП",
+  "full_truncated/22_2026_01_12_01_11_54_НЕ_ПРАЦЮЄ_НДЦ",
+  "full_truncated/29.10.26_11-58-02",
+  "full_truncated/2_2025_12_22_12_51_помилка_оператора",
+  "full_truncated/50_2026_03_24_13_23_Ураження_12сек",
+  "full_truncated/launch_2",
+  "full_truncated/launch_4",
+  "full_truncated/launch_6",
+  "full_truncated/launch_8",
+  "full_truncated/obj_11s",
+  "synth/synth_small_01_circles",
+  "synth/synth_small_02_eight",
+  "synth/synth_small_03_erratic",
+  "synth/synth_small_04_crossings"
+ ],
+ "judged": {
+  "all training videos": {
+   "auc_dev_small": 0.9424,
+   "top1_dev_small": 0.7229,
+   "moments": 249,
+   "videos": 20
+  },
+  "small + synth only": {
+   "auc_dev_small": 0.8846,
+   "top1_dev_small": 0.7229,
+   "moments": 249,
+   "videos": 9
+  }
+ },
+ "holdout_1": [
+  "10_2026_01_12",
+  "12_2025_12_31",
+  "12_2026-08-27",
+  "13_2026-09-02",
+  "14_2026_03_20"
+ ],
+ "holdout_2": [
+  "0000167",
+  "115(912)",
+  "17_2026_05_18",
+  "20_2026_01_12_01_09",
+  "3_2025_12_27",
+  "obj_1-10s"
+ ]
+}

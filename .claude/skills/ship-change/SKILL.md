@@ -3,6 +3,10 @@ name: ship-change
 description: The DTC change loop - edit on the laptop, test locally, commit on a feature branch, push, sync the Pi, run the smoke suite on the Pi, look at the UI. Use for any code change that must run on the Raspberry Pi.
 ---
 
+**Before changing how an algorithm decides** (tracker logic, selection, thresholds that define it): commit the working state
+first, and add the new behaviour as a NEW model / version name (`KIN1` -> `KIN2`) instead of rewriting the old one, so both
+stay runnable side by side in the Benchmark tab.
+
 # Ship a change
 
 1. **Branch**: work on `feature/<topic>`; `main` only on the user's word (merge = fast-forward, then `dtc pi sync`).

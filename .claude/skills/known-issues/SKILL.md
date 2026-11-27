@@ -27,4 +27,10 @@ description: Gotchas in the DTC repo and its Windows/WSL/Raspberry Pi setup that
 - **`os.kill(pid, 0)` on Windows** is not a liveness check (signal 0 = CTRL_C_EVENT to process group pid): use
   `utils_platform.pid_alive`. SIGTERM there is TerminateProcess (no cleanup) - the benchmark cancels through a flag file.
 - **SiamBAN input is BGR** (checked: RGB is worse, IoU 0.29 vs 0.38). Torch trackers share the network, not the state.
+- **Patching a .py from a bash heredoc with Python**: an escaped newline (backslash + n) inside a normal Python string of
+  the patch script turns into a real line break in the patched file (an unterminated string literal). Use the Edit tool for
+  lines that contain escapes, or raw strings in the patch script.
+- **Benchmark: one at a time, and do not rewrite its videos while it runs.** A second `dtc bench run` waits / refuses;
+  re-rendering a video the running benchmark reads can feed it a truncated file. Check `runs/bench_x86/NNNN/progress.json`
+  (`state`) first. A worker that died leaves `RUNNING` behind (0017): its pid is gone.
 - **`pi.py find` behind the VPN** tries only the cached address through WSL; with a new address it reports "not found".

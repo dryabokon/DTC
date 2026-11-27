@@ -1,0 +1,568 @@
+"""KIN: click-to-track for SMALL bright objects among look-alikes (videos/small, videos/synth). Benchmark-only model.
+
+Why not NANO + an appearance search (NCCM/NCCS): a 10 px blob has no appearance - every look-alike matches the template as
+well as the target. On synth_small_04_crossings NANO, VIT and NCCM all jump to the first object that flies through the
+target (frame 41) and follow it out of the frame (runs/bench_x86/0016). What tells the blobs apart is how they MOVE.
+
+Three parts:
+  detector   - every bright blob of the frame: difference of Gaussians, local maxima above K x the robust noise level.
+               A frame whose noise level jumps (signal loss: snow) is no frame: nothing is tracked or shown on it.
+  tracker    - ALL blobs are tracked (constant-velocity Kalman + Hungarian assignment), each with a motion profile.
+               When two tracks come close (a crossing, the blobs merge) their velocities are frozen: position is still
+               corrected but the direction each had before the crossing carries it through, so on the split each track
+               takes the blob that continues ITS motion.
+  selector   - which track is ours. While tracked: the target track. When it is lost (gone, or a signal loss): every
+               new track is a hypothesis, scored by how well its speed and turn rate match the target's profile (learned
+               while it was tracked); a position gate applies only while the loss is short. Nothing is shown until one
+               hypothesis is clearly best (abstain rather than guess), and for a while after a pick a much better one
+               may still take over.
+Limits: bright blobs on a smooth background only (sky); a look-alike that moves exactly like the target cannot be told
+apart (synth 'twin' until it turns). Cost ~2-4 ms per 640x480 frame on x86, no GPU.
+Interface as utils_tracker_sot.Tracker_SOT for bench_worker: start, update, is_active, stop_reason, model.
+"""
+import collections
+
+import cv2
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+# ---- detector ---------------------------------------------------------------------------------------------------------
+DOG_S1, DOG_S2 = 1.2, 5.0           # blob scale band (core sigma ~1.5..3 px)
+PEAK_K = 6.0                         # peak > K x robust noise of the DoG (a floor: compressed video has almost no noise)
+ABS_MIN = 2.0                        # ... and above this many grey levels
+LOOKALIKE = 0.4                      # a candidate is at least this x as strong as the target (the rest is clutter / artefacts)
+NEAR_FRAC, NEAR_R = 0.2, 3.0         # near the target's prediction (NEAR_R x its size) a weaker peak is still taken: it may fade
+NMS = 7                              # local-maximum window, px
+MAX_BLOBS = 60                       # the strongest this many peaks are kept
+NOISE_JUMP = 3.0                     # DoG noise above this x its running median = a broken frame ...
+GAP_FRAMES = 3                       # ... and this many in a row = signal loss: the old tracks are dropped
+OVERLAY_DIFF, OVERLAY_R = 1.5, 5     # a peak whose 11x11 patch changed less than this (mean grey levels) over 1 s is HUD / overlay
+                                     # (text, scales, icons on the ITC videos: hundreds of peaks brighter than the target)
+# ---- tracker ------------------------------------------------------------------------------------------------------------
+Q_ACC = 2.0                          # process noise (px / frame^2): real video shakes (small_02: target accel p50 2.2)
+R_MEAS = 1.5                         # measurement noise (px)
+GATE_CHI2 = 16.0                     # 4 sigma
+GATE_MIN_PX = 4.0
+CLOSE_PX = 10.0                      # two predictions closer than this = a crossing: freeze velocities
+MAX_MISS = 8                         # frames a track coasts before it is dropped
+CONFIRM = 3
+# ---- selector -----------------------------------------------------------------------------------------------------------
+SHOW_MISS = 2                        # the target box is still shown this many coasting frames
+TURN_K = 6                           # turn rate over this many frames
+PROFILE_MIN = 24                     # frames of the target before its profile counts
+MIN_OBS = 12                         # frames a hypothesis needs before it can be picked
+PICK_D, PICK_MARGIN = 6.0, 4.0       # max profile distance of a pick, and its lead over the next
+SPEED_TOL, TURN_TOL = 0.6, 0.02      # px / frame, rad / frame: floors under the profile's spread
+SHORT_GAP = 24                       # frames: below this the position gate (reach from the last seen place) is used
+PROBATION = 48                       # frames after a pick: a clearly better hypothesis may take over, the profile does not learn
+SWITCH_N, SWITCH_D, SWITCH_CUR = 24, 1.0, 1.5   # any time: the same other track fits the profile better by SWITCH_D for SWITCH_N
+                                                # frames in a row while ours fits worse than SWITCH_CUR -> it is ours
+
+GAP_CORR = 0.5                       # a noise jump is a signal loss only if the frame also lost its correlation with the last one
+                                     # (snow: ~0; real textured clouds that raise the noise: 0.97+, video 113(933))
+# ---- learned selector (models/kin_select.joblib from src/exp_kin_train.py) ----------------------------------------------
+SEL_WIN, SEL_REF = 12, 24            # points (every 2nd observation): the candidate's last ~1 s, the target's ~2 s before it
+SEL_EVERY = 6                        # frames between scorings
+PICK_T, PICK_M = -1.0, 0.5           # lost: pick the best candidate if its logit > PICK_T and it leads the next by PICK_M
+SWITCH_M, SWITCH_N = 2.0, 2          # tracking: another candidate beats ours by SWITCH_M in SWITCH_N scorings in a row -> it is ours
+DROP_T, DROP_N = -2.0, 3             # tracking: ours scores below DROP_T in DROP_N scorings in a row -> it is not the target any more
+SEL_PROBATION = 48                   # frames after a pick: the target's reference is not extended (a wrong pick must not become
+                                     # the profile) and a clearly better candidate takes over at the first scoring
+REL_NAMES = ['d_amp', 'd_size', 'd_speed', 'd_turn', 'd_straight', 'd_pos', 'gap']
+
+# Versions are separate models (never rewrite one in place: the benchmark must be able to run the old one next to the new).
+KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice (speed + turn)', 'pi_ms': 15, 'learned': False},
+              'KIN2': {'label': 'KIN2: KIN1 + learned choice of the target (models/kin_select.joblib)', 'pi_ms': 20, 'learned': True}}
+KIN_ALIASES = {'KIN': 'KIN2'}        # the name before the split (runs 0014-0019 used it): now the latest
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+def _straight(P):
+    """Net displacement / path length of points [[f, x, y, ...]]; NaN for a path under 1 px."""
+    if len(P) < 2:
+        return np.nan
+    path = float(np.hypot(*np.diff(P[:, 1:3], axis=0).T).sum())
+    return float(np.hypot(*(P[-1, 1:3] - P[0, 1:3]))) / path if path > 1 else np.nan
+
+
+def _nmean(a):
+    a = np.asarray(a, float)
+    return float(np.nanmean(a)) if np.isfinite(a).any() else np.nan
+
+
+def rel_features(W, R):
+    """How a candidate's last ~1 s (W) compares with the target's ~2 s before it (R). Rows [f, x, y, speed, abs_turn, amp,
+    size] every 2nd observation. The same code makes the training windows (exp_kin_train.py) and scores live candidates.
+    -> list in REL_NAMES order (NaN where unknown), or None if R is too short."""
+    W, R = np.asarray(W, float), np.asarray(R, float)
+    if len(R) < 4 or len(W) < 4:
+        return None
+    gap = W[0, 0] - R[-1, 0]
+    dt = max(1.0, R[-1, 0] - R[0, 0])
+    vx, vy = (R[-1, 1] - R[0, 1]) / dt, (R[-1, 2] - R[0, 2]) / dt
+    px, py = R[-1, 1] + vx * gap, R[-1, 2] + vy * gap
+    rs = _nmean(R[:, 6])
+    size = max(4.0, rs if np.isfinite(rs) else 8.0)
+    ws = _nmean(W[:, 6])
+    return [np.log(max(1e-3, _nmean(W[:, 5])) / max(1e-3, _nmean(R[:, 5]))),
+            np.log(max(0.5, ws) / size) if np.isfinite(ws) else np.nan,
+            _nmean(W[:, 3]) - _nmean(R[:, 3]),
+            _nmean(W[:, 4]) - _nmean(R[:, 4]),
+            _straight(W) - _straight(R),
+            float(np.log1p(np.hypot(W[0, 1] - px, W[0, 2] - py) / (size + 0.5 * np.hypot(vx, vy) * gap))),
+            float(np.log1p(max(0.0, gap)))]
+
+
+def blob_size(g, bgr, x, y):
+    """Diameter (px) of the pixels above half the peak over the local background (g, bgr: float grey, its 31x31 mean)."""
+    xi, yi = int(round(x)), int(round(y))
+    H, W = g.shape
+    if not (6 <= xi < W - 6 and 6 <= yi < H - 6):
+        return np.nan
+    p = g[yi - 6:yi + 7, xi - 6:xi + 7] - bgr[yi - 6:yi + 7, xi - 6:xi + 7]
+    pk = p[4:9, 4:9].max()
+    if pk <= 1:
+        return np.nan
+    return float(2 * np.sqrt((p > 0.5 * pk).sum() / np.pi))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+class Detector:
+    def __init__(self, fps=25.0):
+        self.noise_hist = collections.deque(maxlen=50)
+        self.greys = collections.deque(maxlen=int(round(fps)) + 1)     # for the overlay test: the frame ~1 s ago
+        self.prev_small = None
+
+    def __call__(self, g, amp_ref=None, focus=None, focus_r=0.0):
+        """[(x, y, amp)] of bright blobs at least LOOKALIKE x amp_ref strong (near `focus` NEAR_FRAC x), strongest first,
+        or None for a broken frame (noise jump)."""
+        g8 = g
+        g = g.astype(np.float32)
+        d = cv2.GaussianBlur(g, (0, 0), DOG_S1) - cv2.GaussianBlur(g, (0, 0), DOG_S2)
+        s = d[::4, ::4]
+        noise = 1.4826 * float(np.median(np.abs(s - np.median(s)))) + 1e-3
+        ref = float(np.median(self.noise_hist)) if len(self.noise_hist) >= 5 else noise
+        small = cv2.resize(g, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+        prev, self.prev_small = self.prev_small, small
+        if noise > NOISE_JUMP * ref and (prev is None or prev.shape != small.shape
+                                         or np.corrcoef(prev.ravel(), small.ravel())[0, 1] < GAP_CORR):
+            return None
+        self.noise_hist.append(noise)
+        self.greys.append(g8)
+        floor = max(PEAK_K * noise, ABS_MIN)
+        low = max(floor, NEAR_FRAC * amp_ref) if amp_ref else floor
+        high = max(floor, LOOKALIKE * amp_ref) if amp_ref else floor
+        mx = cv2.dilate(d, np.ones((NMS, NMS), np.uint8))
+        ys, xs = np.nonzero((d >= mx) & (d > low))
+        a = d[ys, xs]
+        near = np.hypot(xs - focus[0], ys - focus[1]) <= focus_r if focus is not None else np.zeros(len(xs), bool)
+        keep = (a > high) | near
+        if len(self.greys) == self.greys.maxlen:       # unchanged for 1 s = overlay (never the place we expect the target)
+            ch = cv2.blur(cv2.absdiff(g8, self.greys[0]).astype(np.float32), (2 * OVERLAY_R + 1, 2 * OVERLAY_R + 1))
+            keep &= near | (ch[ys, xs] >= OVERLAY_DIFF)
+        ys, xs, a, near = ys[keep], xs[keep], a[keep], near[keep]
+        far = np.nonzero(~near)[0]                     # the strongest MAX_BLOBS elsewhere + everything near the target
+        sel = np.concatenate([np.nonzero(near)[0], far[np.argsort(-a[far])[:MAX_BLOBS]]]).astype(int)
+        ys, xs = ys[sel], xs[sel]
+        out = []
+        H, W = d.shape
+        for x, y in zip(xs, ys):
+            if 1 <= x < W - 1 and 1 <= y < H - 1:          # sub-pixel peak: parabola through the neighbours
+                l, c, r = d[y, x - 1], d[y, x], d[y, x + 1]
+                u, b = d[y - 1, x], d[y + 1, x]
+                dx = 0.5 * (l - r) / (l - 2 * c + r) if (l - 2 * c + r) < 0 else 0.0
+                dy = 0.5 * (u - b) / (u - 2 * c + b) if (u - 2 * c + b) < 0 else 0.0
+                out.append((x + float(np.clip(dx, -0.5, 0.5)), y + float(np.clip(dy, -0.5, 0.5)), float(c)))
+            else:
+                out.append((float(x), float(y), float(d[y, x])))
+        return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+class Track:
+    F = np.array([[1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0], [0, 0, 0, 1]], np.float64)
+    Hm = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], np.float64)
+    Q = Q_ACC ** 2 * np.array([[.25, 0, .5, 0], [0, .25, 0, .5], [.5, 0, 1, 0], [0, .5, 0, 1]], np.float64)
+    R = R_MEAS ** 2 * np.eye(2)
+
+    def __init__(self, tid, x, y, amp, n):
+        self.id, self.born = tid, n
+        self.x = np.array([x, y, 0, 0], np.float64)
+        self.P = np.diag([1.0, 1.0, 9.0, 9.0])
+        self.hits, self.miss, self.amp, self.last_amp = 1, 0, amp, amp
+        self.vel = collections.deque(maxlen=64)            # (n, vx, vy) after real updates, for the profile
+        self.hist = collections.deque(maxlen=64)           # [n, x, y, speed, abs_turn, amp, size] per real update (selector)
+        self.theta = collections.deque(maxlen=7)           # headings of the last updates
+
+    def predict(self):
+        self.x = self.F @ self.x
+        self.P = self.F @ self.P @ self.F.T + self.Q
+
+    def S(self):
+        return self.Hm @ self.P @ self.Hm.T + self.R
+
+    def update(self, z, amp, n, freeze_v):
+        v0 = self.x[2:].copy()
+        y = np.asarray(z) - self.Hm @ self.x
+        S = self.S()
+        K = self.P @ self.Hm.T @ np.linalg.inv(S)
+        self.x = self.x + K @ y
+        self.P = (np.eye(4) - K @ self.Hm) @ self.P
+        if freeze_v:
+            self.x[2:] = v0
+        self.hits, self.miss = self.hits + 1, 0
+        self.amp = 0.9 * self.amp + 0.1 * amp
+        self.last_amp = amp
+        if not freeze_v and self.hits > 3:
+            self.vel.append((n, self.x[2], self.x[3]))
+
+    @property
+    def pos(self):
+        return self.x[0], self.x[1]
+
+    def motion(self, last=None):
+        """(speed, turn rate) over the last `last` velocity samples, or None."""
+        v = list(self.vel)[-last:] if last else list(self.vel)
+        if len(v) < TURN_K + 2:
+            return None
+        V = np.array([(a, b) for _, a, b in v])
+        sp = float(np.hypot(V[:, 0], V[:, 1]).mean())
+        th = np.unwrap(np.arctan2(V[:, 1], V[:, 0]))
+        moving = np.hypot(V[:, 0], V[:, 1]) > 0.5
+        om = float(np.mean(th[TURN_K:] - th[:-TURN_K]) / TURN_K) if moving.mean() > 0.8 else 0.0
+        return sp, om
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+class Kin:
+    """Same interface as utils_tracker_sot.Tracker_SOT for bench_worker: start, update, is_active, stop_reason, model."""
+    def __init__(self, model='KIN', models_dir=None, fps=25.0, selector=None):
+        self.model, self.fps = model, float(fps) if fps and fps > 0 else 25.0
+        self.stop_reason, self.active = None, False
+        self.debug = []                                   # (n, state, target id) for the analysis scripts
+        learned = KIN_MODELS[KIN_ALIASES.get(model, model)]['learned'] if KIN_ALIASES.get(model, model) in KIN_MODELS else True
+        self.sel = selector if selector is not None else (load_selector(models_dir) if learned else None)   # None -> hand rules
+
+    @property
+    def is_active(self):
+        return self.active
+
+    # ------------------------------------------------------------------------------------------------------------------
+    def start(self, frame, box):
+        self.det, self.tracks, self.next_id, self.n = Detector(self.fps), {}, 0, 0
+        self.w, self.h = max(6.0, box[2] - box[0]), max(6.0, box[3] - box[1])
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        first = self.det(g, focus=(cx, cy), focus_r=max(self.w, self.h)) or []
+        mine = [b for b in first if np.hypot(b[0] - cx, b[1] - cy) <= max(self.w, self.h)]
+        self.amp0 = self.amp_ref = max(b[2] for b in mine) if mine else None    # how strong the target is: look-alikes are near it
+        self.det = Detector(self.fps)
+        blobs = self.det(g, self.amp_ref, (cx, cy), NEAR_R * max(self.w, self.h)) or []
+        for x, y, a in blobs:
+            self._new(x, y, a)
+        near = [t for t in self.tracks.values() if np.hypot(t.pos[0] - cx, t.pos[1] - cy) <= max(self.w, self.h)]
+        if near:
+            tgt = min(near, key=lambda t: np.hypot(t.pos[0] - cx, t.pos[1] - cy))
+        else:
+            tgt = self._new(cx, cy, 0.0)
+        tgt.hits = CONFIRM
+        self.target, self.state = tgt.id, 'track'
+        self.prof = collections.deque(maxlen=int(10 * self.fps))      # (speed, turn) samples of the target
+        self.amp_prof = collections.deque(maxlen=int(10 * self.fps))
+        self.lost_at, self.last_pos, self.last_v, self.picked_at = None, (cx, cy), (0.0, 0.0), None
+        self.rival = (None, 0)                                         # (track id, frames in a row it fits better)
+        self.broken = 0                                                # broken frames in a row
+        self.thist = collections.deque(maxlen=4 * SEL_REF)             # the target's history rows (reference for the selector)
+        self.sel_rival, self.sel_bad = (None, 0), 0
+        self.active = True
+        return True
+
+    def _new(self, x, y, a):
+        t = Track(self.next_id, x, y, a, self.n)
+        self.tracks[t.id], self.next_id = t, self.next_id + 1
+        return t
+
+    # ------------------------------------------------------------------------------------------------------------------
+    def _associate(self, blobs):
+        ids = list(self.tracks)
+        for i in ids:
+            self.tracks[i].predict()
+        P = np.array([self.tracks[i].pos for i in ids]) if ids else np.zeros((0, 2))
+        close = set()
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                if np.hypot(*(P[a] - P[b])) < CLOSE_PX:
+                    close.update((ids[a], ids[b]))
+        used, upd = set(), set()
+        if ids and blobs:
+            Z = np.array([(x, y) for x, y, _ in blobs])
+            C = np.full((len(ids), len(blobs)), 1e6)
+            for r, i in enumerate(ids):
+                t = self.tracks[i]
+                Si = np.linalg.inv(t.S())
+                dz = Z - P[r]
+                m2 = np.einsum('ij,jk,ik->i', dz, Si, dz)
+                ok = (m2 < GATE_CHI2) | (np.hypot(dz[:, 0], dz[:, 1]) < GATE_MIN_PX)
+                C[r, ok] = m2[ok]
+            rows, cols = linear_sum_assignment(C)
+            for r, c in zip(rows, cols):
+                if C[r, c] >= 1e6:
+                    continue
+                i = ids[r]
+                self.tracks[i].update(blobs[c][:2], blobs[c][2], self.n, freeze_v=i in close)
+                used.add(c)
+                upd.add(i)
+        for i in ids:
+            if i not in upd:
+                self.tracks[i].miss += 1
+                if self.tracks[i].miss > MAX_MISS:
+                    del self.tracks[i]
+        for c, (x, y, a) in enumerate(blobs):
+            if c not in used:
+                self._new(x, y, a)
+        return close
+
+    # ------------------------------------------------------------------------------------------------------------------
+    def _profile(self):
+        """(mean speed, sd, mean turn, sd) of the target while tracked, or None."""
+        if len(self.prof) < PROFILE_MIN:
+            return None
+        A = np.array(self.prof)
+        return A[:, 0].mean(), A[:, 0].std(), A[:, 1].mean(), A[:, 1].std()
+
+    def _distance(self, t, prof):
+        """How unlike the target's profile a track moves (~chi2 with 2 dof), or None if it is too young."""
+        if t.hits < MIN_OBS:
+            return None
+        m = t.motion(last=MIN_OBS * 2)
+        if m is None:
+            return None
+        sp, om = m
+        if prof is None:
+            return 0.0
+        ms, ss, mo, so = prof
+        return ((sp - ms) / max(ss, SPEED_TOL)) ** 2 + ((om - mo) / max(so, TURN_TOL)) ** 2
+
+    def _box(self, t):
+        x, y = t.pos
+        return [x - self.w / 2, y - self.h / 2, x + self.w / 2, y + self.h / 2]
+
+    def _lose(self, why):
+        self.state, self.lost_at, self.target, self.stop_reason = 'lost', self.n, None, why
+
+    # ------------------------------------------------------------------------------------------------------------------
+    def update(self, frame):
+        self.n += 1
+        t = self.tracks.get(self.target) if self.state == 'track' else None
+        focus = (t.pos[0] + t.x[2], t.pos[1] + t.x[3]) if t is not None else None
+        g8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        self._g = g8.astype(np.float32)
+        blobs = self.det(g8, self.amp_ref, focus, NEAR_R * max(self.w, self.h))
+        if blobs is None:                                  # a broken frame is skipped; several in a row = signal loss,
+            self.broken += 1                               # after which the old tracks are worthless
+            if self.broken >= GAP_FRAMES and self.state != 'gap':
+                if self.state == 'track':
+                    self.lost_at = self.n - self.broken + 1
+                self.state, self.target = 'gap', None
+                self.tracks = {}
+            self.debug.append((self.n, 'gap' if self.state == 'gap' else 'broken', self.target))
+            return None, 0.0
+        self.broken = 0
+        if self.state == 'gap':
+            self.state = 'lost'
+        close = self._associate(blobs)
+        if self.sel is not None:
+            self._record(close)
+        if self.sel is not None and len(self.thist) >= 8:
+            return self._select(close)
+
+        if self.state == 'track':
+            t = self.tracks.get(self.target)
+            if t is None:
+                self._lose('target track dropped')
+            else:
+                self.last_pos, self.last_v = t.pos, (t.x[2], t.x[3])
+                trusted = self.picked_at is None or self.n - self.picked_at >= PROBATION
+                if trusted and t.miss == 0 and t.id not in close:
+                    m = t.motion(last=TURN_K + 4)
+                    if m is not None:
+                        self.prof.append(m)
+                    if self.amp_ref:
+                        self.amp_ref = float(np.clip(0.98 * self.amp_ref + 0.02 * t.amp, 0.5 * self.amp0, 2.0 * self.amp0))
+                self._maybe_switch(probation=not trusted)
+                t = self.tracks.get(self.target)
+                if t is not None and t.miss <= SHOW_MISS:
+                    self.debug.append((self.n, 'track', t.id))
+                    return self._box(t), 1.0
+                self.debug.append((self.n, 'coast', self.target))
+                return None, 0.0
+
+        # lost: score every confirmed track that could be ours
+        pick = self._choose()
+        if pick is not None:
+            self.target, self.state, self.picked_at = pick.id, 'track', self.n
+            self.debug.append((self.n, 'pick', pick.id))
+            return self._box(pick), 0.5
+        self.debug.append((self.n, 'lost', None))
+        return None, 0.0
+
+    # ---- learned selector ----------------------------------------------------------------------------------------------
+    def _record(self, close):
+        """Per real update: [n, x, y, speed, abs_turn, amp, size] into the track's history (as exp_kin_profiles writes them)."""
+        g = self._g
+        bgr = cv2.blur(g, (31, 31))
+        for t in self.tracks.values():
+            if t.miss or t.born == self.n:
+                continue
+            vx, vy = t.x[2], t.x[3]
+            sp = float(np.hypot(vx, vy))
+            t.theta.append(np.arctan2(vy, vx))
+            if len(t.theta) == t.theta.maxlen:
+                th = np.unwrap(np.array(t.theta))
+                turn = 0.0 if sp < 0.5 else abs(th[-1] - th[0]) / (len(th) - 1)
+            else:
+                turn = np.nan
+            x, y = t.pos
+            t.hist.append([self.n, x, y, sp, turn, t.last_amp, blob_size(g, bgr, x, y)])
+        t = self.tracks.get(self.target) if self.state == 'track' else None
+        on_probation = self.picked_at is not None and self.n - self.picked_at < SEL_PROBATION
+        if t is not None and t.miss == 0 and t.id not in close and t.hist and t.hist[-1][0] == self.n and not on_probation:
+            self.thist.append(list(t.hist[-1]))
+
+    def _scores(self):
+        """{track id: logit 'this is the target'} for every track with ~1 s of history, against the target's reference."""
+        ids, X = [], []
+        for t in self.tracks.values():
+            if t.miss or len(t.hist) < 2 * SEL_WIN - 2:
+                continue
+            W = list(t.hist)[-(2 * SEL_WIN):][::-1][::2][::-1]
+            R = [r for r in self.thist if r[0] < W[0][0]][-(2 * SEL_REF):][::-1][::2][::-1]
+            f = rel_features(W, R)
+            if f is not None:
+                ids.append(t.id)
+                X.append(f)
+        if not ids:
+            return {}
+        p = np.clip(self.sel.predict_proba(np.array(X, float))[:, 1], 1e-6, 1 - 1e-6)
+        return dict(zip(ids, np.log(p / (1 - p))))
+
+    def _select(self, close):
+        """Which track is ours, by the learned score. Tracking: keep ours unless another beats it clearly and repeatedly, or
+        ours stops looking like the target. Lost: pick the clear best, else show nothing."""
+        S = self._scores() if self.n % SEL_EVERY == 0 else None
+        if self.state == 'track':
+            t = self.tracks.get(self.target)
+            if t is None:
+                self._lose('target track dropped')
+            else:
+                if S:
+                    cur = S.get(t.id)
+                    others = sorted(((v, i) for i, v in S.items() if i != t.id), reverse=True)
+                    if cur is not None:
+                        self.sel_bad = self.sel_bad + 1 if cur < DROP_T else 0
+                        if others and others[0][0] > PICK_T and others[0][0] - cur > SWITCH_M:
+                            k = self.sel_rival[1] + 1 if self.sel_rival[0] == others[0][1] else 1
+                            self.sel_rival = (others[0][1], k)
+                            if k >= SWITCH_N or (self.picked_at is not None and self.n - self.picked_at < SEL_PROBATION):
+                                self.target, self.sel_rival, self.sel_bad = others[0][1], (None, 0), 0
+                                self.picked_at = self.n
+                                t = self.tracks[self.target]
+                        else:
+                            self.sel_rival = (None, 0)
+                    if self.sel_bad >= DROP_N:
+                        self._lose('does not look like the target any more')
+                        t = None
+                if t is not None:
+                    self.last_pos, self.last_v = t.pos, (t.x[2], t.x[3])
+                    if t.miss <= SHOW_MISS:
+                        self.debug.append((self.n, 'track', t.id))
+                        return self._box(t), 1.0
+                    self.debug.append((self.n, 'coast', self.target))
+                    return None, 0.0
+        if self.state != 'track' and S:
+            best = sorted(((v, i) for i, v in S.items()), reverse=True)
+            if best[0][0] > PICK_T and (len(best) == 1 or best[0][0] - best[1][0] > PICK_M):
+                self.target, self.state, self.sel_rival, self.sel_bad = best[0][1], 'track', (None, 0), 0
+                self.picked_at = self.n
+                t = self.tracks[self.target]
+                self.debug.append((self.n, 'pick', t.id))
+                return self._box(t), 0.5
+        self.debug.append((self.n, 'lost', None))
+        return None, 0.0
+
+    def _candidates(self):
+        prof = self._profile()
+        gap = self.n - (self.lost_at or self.n)
+        out = []
+        for t in self.tracks.values():
+            if t.miss > 0:
+                continue
+            if prof is None:                                # lost before a profile was learnt: brightness + place only
+                if t.hits < MIN_OBS:
+                    continue
+                da = np.log(max(t.amp, 1e-3) / self.amp_ref) / 0.35 if self.amp_ref else 0.0
+                reach = 3 * max(self.w, self.h) + 4.0 * gap
+                dp = np.hypot(t.pos[0] - self.last_pos[0], t.pos[1] - self.last_pos[1]) / reach
+                out.append((da ** 2 + 4 * dp ** 2, t))
+                continue
+            d = self._distance(t, prof)
+            if d is None:
+                continue
+            if gap < SHORT_GAP and prof is not None:        # a short loss: it cannot be far from where it was heading
+                px = self.last_pos[0] + self.last_v[0] * gap
+                py = self.last_pos[1] + self.last_v[1] * gap
+                reach = 3 * max(self.w, self.h) + (prof[0] + 2 * prof[1]) * gap
+                if np.hypot(t.pos[0] - px, t.pos[1] - py) > reach:
+                    continue
+            out.append((d, t))
+        return sorted(out, key=lambda p: p[0])
+
+    def _choose(self):
+        c = self._candidates()
+        if not c or c[0][0] > PICK_D:
+            return None
+        if len(c) > 1 and c[1][0] - c[0][0] < PICK_MARGIN:
+            return None
+        return c[0][1]
+
+    def _maybe_switch(self, probation):
+        """Ours is the track that moves like the target. A track without a score this frame (merged in a crossing, too young)
+        is never replaced: that is exactly when a look-alike sits on top of it."""
+        c = self._candidates()
+        cur = next((d for d, t in c if t.id == self.target), None)
+        if not c or cur is None:
+            self.rival = (None, 0)
+            return
+        best_d, best = c[0]
+        if best.id == self.target or best_d > PICK_D:
+            self.rival = (None, 0)
+            return
+        if probation and cur - best_d > 2 * PICK_MARGIN:
+            self.target, self.picked_at, self.rival = best.id, self.n, (None, 0)
+            return
+        if cur >= SWITCH_CUR and cur - best_d >= SWITCH_D:
+            k = self.rival[1] + 1 if self.rival[0] == best.id else 1
+            self.rival = (best.id, k)
+            if k >= SWITCH_N:
+                self.target, self.picked_at, self.rival = best.id, self.n, (None, 0)
+        else:
+            self.rival = (None, 0)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+_SELECTORS = {}
+
+
+def load_selector(models_dir):
+    """The learned 'is this the target' model (models/kin_select.joblib), or None (then the hand rules are used)."""
+    import os
+    d = models_dir or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'models')
+    path = os.path.join(d, 'kin_select.joblib')
+    if path not in _SELECTORS:
+        try:
+            import joblib
+            _SELECTORS[path] = joblib.load(path) if os.path.exists(path) else None
+        except Exception as e:                      # no sklearn / joblib (the Pi): hand rules
+            print(f'[ KIN ] selector not loaded: {e}', flush=True)
+            _SELECTORS[path] = None
+    return _SELECTORS[path]

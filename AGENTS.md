@@ -53,6 +53,9 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 - **Git is the only way code reaches the Pi**: edit here → commit → push → `dtc pi sync`. Never edit files on the Pi
   (pscp, sed). Tests run the last *commit* on the Pi, not uncommitted changes. See `.claude/skills/ship-change`.
 - Work on a feature branch; merge to `main` only when the user says so. Don't push or merge without being asked.
+- **Never replace a working algorithm in place.** A new version is a new model name next to the old one (`KIN1`, `KIN2`, ...
+  in the Benchmark list), and the working state is committed BEFORE the logic changes — the user must be able to run the
+  old version against the new one. (2026-11-27: KIN's choice logic was rewritten uncommitted; the bench-0018 version was lost.)
 - Never print, commit or send `.env` values. SSH to the Pi only after its host key matched `PI_HOSTKEY` (the harness does it).
 - Don't delete or overwrite data you did not create (`videos/`, user datasets, frames, runs). Copy into scratch first.
 - Don't change the user's VPN, routes or the Pi's network settings; never reactivate the Pi's only link remotely.
@@ -87,3 +90,4 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 | `add-dataset` | turn frames + Anti-UAV json or MOT data into a source with ground truth; screen many sequences fast |
 | `known-issues` | the gotchas that already cost time (shell quoting, pkill, VPN, clock, idle pause, ...) |
 | `unreal-rtsp` | use the Unreal game Night427 (packaged build on the PC) as an RTSP source `rtsp://<PC>:8554/stream` for the Pi |
+| `synth-small` | synthetic small-object videos (noise gap, look-alikes, crossings) with exact GT; the KIN tracker; which object a box was on |

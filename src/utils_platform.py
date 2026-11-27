@@ -23,9 +23,9 @@ def name():
     """'pi' | 'arm' | 'x86' - written into run provenance and /status."""
     return 'pi' if is_raspberry_pi() else ('arm' if IS_ARM else 'x86')
 # ----------------------------------------------------------------------------------------------------------------------
-def replace_file(src, dst, tries=50, wait=0.02):
+def replace_file(src, dst, tries=250, wait=0.02):
     """os.replace that survives a reader: on Windows the rename fails (PermissionError) while another process or thread has
-    dst open - the Runs tab polling progress.json, a test reading it - so it tries again for about a second."""
+    dst open - the Runs tab polling progress.json, a test reading it - so it tries again for about 5 s (1 s was not enough: run 0017)."""
     for k in range(tries):
         try:
             os.replace(src, dst)

@@ -25,6 +25,16 @@ move `<name>.mp4` + `<name>.gt.jsonl` into `videos/<set>/<seq>/`.
   or presets need it there).
 - public sets (MOT15, VisDrone, Anti-UAV300 from `datasets/_downloads`): `dtc data prepare [mot15|visdrone|antiuav|all]`.
 
+**ITC videos (our thermal set, with a HUD)** - video from `D:\video_itc\videos_itc_without_aim_v1\` (only there: other copies
+carry a green aim cursor), team labels in `D:\video_itc\labeled_videos\<video name, with or without ext>\gt.jsonl` (same format,
+frame counts match; no labels for 0000203, launch_1, 11-15km). Since 2026-11-27:
+- `videos/full/` = the 27 labelled videos as they are (copy, sources untouched), `<stem>.<ext>` + `<stem>.gt.jsonl`;
+- `videos/full_truncated/` = the same cropped to the region of interest: `python src/exp_crop_videos.py videos/full
+  videos/full_truncated` (5 % off left/right, 16 % off top/bottom, H.264 crf 18; boxes shifted, a box whose centre leaves the
+  crop becomes `absent` - 0.84 % of 36.6k boxes). The HUD (text, scales, icons) sits in those margins; `videos/small/*` were
+  cut by the same rule. Use full_truncated for small-object trackers (KIN): on full/ the HUD gives 450-1300 peaks brighter
+  than the target. The reticle frame and some text inside the crop remain.
+
 **Many sequences — screen first, convert only the useful ones** (no conversion needed to screen): run the app's tracker
 (`utils_tracker_sot.Tracker_SOT`, loss rules on) straight over the frames + json on the laptop and score each frame with
 `bench_worker.frame_state` / `prf`; rank by F1, keep target size, max centre jump and attributes per sequence. 90
