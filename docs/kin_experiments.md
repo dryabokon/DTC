@@ -188,3 +188,48 @@ is not higher, and the mean is higher on most videos.
   - learnt only until the first loss (the click is the truth; a wrong pick must not give the real target an alibi). Expected:
   small_02 in the shake: worst above 0.6 (KIN1 0.349) and sd below 0.1 (KIN1 0.199); small_01 / small_03 as KIN6.
 - Version: `KIN8` = KIN7 + `alibi`.
+
+## E6-E8 results (2026-11-27, laptop x86)
+
+- Shake runs/shake/0009 (KIN6, KIN7, KIN8; the same clicks as KIN1 in 0003; commit bb345cf), mean / sd / worst:
+
+| video | KIN1 | KIN6 | KIN7 | KIN8 |
+|---|---|---|---|---|
+| small_01 | 0.811 / 0.027 / 0.767 | 0.849 / 0.016 / 0.816 | 0.877 / 0.032 / 0.833 | 0.853 / 0.029 / 0.826 |
+| small_02 | 0.648 / 0.199 / 0.349 | 0.498 / 0.009 / 0.486 | 0.542 / 0.120 / 0.425 | 0.757 / 0.128 / 0.471 |
+| small_03 | 0.931 / 0.016 / 0.887 | 0.961 / 0.003 / 0.952 | 0.943 / 0.016 / 0.916 | 0.943 / 0.016 / 0.916 |
+
+| by start +0/10/20/30 | KIN1 | KIN6 | KIN7 | KIN8 |
+|---|---|---|---|---|
+| small_01 | 0.82 / 0.79 / 0.81 / 0.83 | 0.85 / 0.86 / 0.84 / 0.85 | 0.87 / 0.84 / 0.90 / 0.90 | 0.87 / 0.84 / 0.86 / 0.85 |
+| small_02 | 0.81 / 0.49 / 0.85 / 0.45 | 0.50 / 0.51 / 0.50 / 0.49 | 0.65 / 0.48 / 0.45 / 0.59 | 0.64 / 0.81 / 0.72 / 0.86 |
+| small_03 | 0.92 / 0.93 / 0.94 / 0.94 | 0.96 / 0.96 / 0.96 / 0.96 | 0.95 / 0.95 / 0.93 / 0.93 | 0.95 / 0.95 / 0.93 / 0.93 |
+
+- Gap benchmark (829 trials each; KIN1 runs/gaps/0001, KIN6 0002, KIN8 0003):
+
+| | on target before the gap | back | wrong | none | hit share |
+|---|---|---|---|---|---|
+| KIN1 | 0.75 | 0.774 | 0.077 | 0.149 | 0.658 |
+| KIN6 | 0.91 | 0.829 | 0.093 | 0.078 | 0.710 |
+| KIN8 | 0.86 | 0.817 | 0.099 | 0.084 | 0.699 |
+| look-alike near: KIN1 / KIN6 / KIN8 | 0.58 / 0.84 / 0.80 | 0.530 / 0.699 / 0.677 | 0.163 / 0.182 / 0.193 | 0.307 / 0.119 / 0.130 | 0.424 / 0.570 / 0.551 |
+| alone: KIN1 / KIN6 / KIN8 | 0.94 / 1.00 / 0.94 | 0.951 / 0.965 / 0.966 | | | |
+
+- Decisions by the rule (vs KIN1):
+  - KIN6: ACCEPTED by the letter (worst higher and sd lower on all three, mean higher on two) - but its small_02 mean fell
+    0.648 -> 0.498: it sits on the HUD glyph after the jerk on every start. Stable, and stably wrong there. E6 hypothesis: on
+    target before the gap 0.91 > 0.90 - confirmed; "back" did not fall - confirmed; shake mean on most videos - confirmed.
+  - KIN7: not accepted (small_01 sd 0.032 > 0.027; small_02 mean lower). E7 hypothesis half true: the target is lost on the
+    jerk instead of moving to the glyph, but then the choice takes a glyph.
+  - KIN8: mean and worst higher on all three videos (small_02 mean +0.109, worst +0.122, sd 0.128 < 0.199); by the letter
+    NOT accepted: small_01 sd 0.029 vs 0.027 (its worst case there, 0.826, is above KIN1's mean). E8 hypothesis: small_02
+    worst > 0.6 - NOT reached (0.471), sd < 0.1 - NOT reached (0.128). The user decides which of KIN6 / KIN8 is the new best.
+- What the numbers do not show: KIN7 / KIN8 gain over KIN6 on ONE real event (the jerk of small_02); on the gap benchmark,
+  which has no HUD under the target, they are slightly below KIN6 (the yield rule costs small_03: on target before the gap
+  0.96 -> 0.84). The gap benchmark confirms the association change (KIN6), not the alibi.
+- What is left (by frames): small_01 930-1060 - a debris cloud, then an object as bright as the target merges with it and
+  separates (gap trials at g 791-1031: 46 of 120 back; elsewhere 276 of 276); small_03 690-760 - a part separates from the
+  target, 840-853 the target fades for 14 frames next to two brighter dots (g 696-744: 6 of 36 back); small_02 after the jerk
+  - 52 frames without a box while the target is visible, and during probation the choice leaves the right track for a new
+  one for 18-55 frames (`_maybe_switch`: the target's own motion does not fit its profile). With the look-alike near, "back"
+  is still 0.68-0.70.
