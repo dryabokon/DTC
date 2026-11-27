@@ -72,12 +72,21 @@ is not higher, and the mean is higher on most videos.
   profile is not enough - after the gap the look-alike moves like the target. KIN3 small_02 by click: size 80 % 0.50,
   120 % 0.77, every shifted click = exact (position is absorbed by the blob, the box size is not) -> E5 below.
 
+## E4 - KIN4: search radii from the measured blob, not from the click size (2026-11-27)
+
+- Why: every search radius of KIN1 scales with the click box (focus zone for weak peaks NEAR_R x size, the reach after a
+  loss 3 x size). The hit test is by centre distance, so the box itself hardly matters, but the radii do: KIN1 shake 0003 by
+  click size 80 % / exact / 120 %: small_02 0.643 / 0.654 / 0.677, small_03 0.899 / 0.938 / 0.927 (KIN3 small_02 0.50 / 0.69 / 0.77).
+  The GT side / blob diameter ratio differs per video (small_01 2.0, small_02 1.3, small_03 3.1), so GT is no reference.
+- Hypothesis: radius scale S = clip(2.5 x blob diameter at the click, 12, 24) px, the same for every click size, removes the
+  dependence on the click size: the size-80 % / 120 % columns equal the exact one, sd falls on every dev video, worst on
+  small_02 rises above 0.349 and on small_03 stays >= 0.867 (rule).
+- Version: `KIN4` = KIN1 + `size_from_blob` (KIN3 not accepted, so the base is KIN1). Baseline = KIN1 in runs/shake/0003 (not re-run).
+
 ## Next (not run yet; numbers are given when a version is made)
 
 - Diagnose KIN3 small_02 start +10 (0.47 with a ready profile): what makes the look-alike win after the gap.
 - Abstain rule: the true candidate missing for one frame must not let its rival win the margin (KIN1 start +30, frame 392).
-- Box size and search radius from the measured blob, not from the click (KIN3 small_02: size 80 % 0.50 vs 120 % 0.77; 80 %
-  clicks were best on all three videos for KIN2).
 - KIN2 selector trained also on short references (4-24 points): the first seconds after a click.
 - Anchor reference = the target at the click, besides the last 2 s (a wrong pick must not repaint the profile).
 - Keep 2-3 hypotheses in the first seconds when look-alikes are near (delayed commitment).

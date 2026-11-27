@@ -75,11 +75,16 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
               'KIN2': {'label': 'KIN2: KIN1 + learned choice of the target (models/kin_select.joblib)', 'pi_ms': 20, 'learned': True},
               # E3: on small_02 KIN1 learnt its profile in 11-26 of ~200 frames (misses, a weak partner < CLOSE_PX, probation)
               'KIN3': {'label': 'KIN3: KIN1 whose motion profile also learns through short misses and weak neighbours', 'pi_ms': 15,
-                       'learned': False, 'learn_miss': 2, 'weak_close': 0.6, 'learn_after': 24}}
+                       'learned': False, 'learn_miss': 2, 'weak_close': 0.6, 'learn_after': 24},
+              # E5: the click's size set every search radius (KIN3 small_02: clicks of 80 % 0.50, 120 % 0.77)
+              'KIN4': {'label': 'KIN4: KIN1 whose search radii come from the measured blob, not from the click size', 'pi_ms': 15,
+                       'learned': False, 'size_from_blob': True}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
-                  'learn_after': PROBATION}   # frames after a pick before the profile learns again
+                  'learn_after': PROBATION,   # frames after a pick before the profile learns again
+                  'size_from_blob': False}    # search radii from the blob measured at the click (KIN4) instead of the click box
+BLOB_K, BLOB_MIN, BLOB_MAX = 2.5, 12.0, 24.0   # KIN4: radius scale = BLOB_K x blob diameter, clipped (dev: diameter 5-8 px)
 KIN_ALIASES = {'KIN': 'KIN2'}        # the name before the split (runs 0014-0019 used it): now the latest
 
 
@@ -265,8 +270,15 @@ class Kin:
         first = self.det(g, focus=(cx, cy), focus_r=max(self.w, self.h)) or []
         mine = [b for b in first if np.hypot(b[0] - cx, b[1] - cy) <= max(self.w, self.h)]
         self.amp0 = self.amp_ref = max(b[2] for b in mine) if mine else None    # how strong the target is: look-alikes are near it
+        self.size = max(self.w, self.h)                                 # the scale of every search radius
+        if self.learn['size_from_blob'] and mine:
+            bx, by, _ = max(mine, key=lambda b: b[2])
+            gf = g.astype(np.float32)
+            d = blob_size(gf, cv2.blur(gf, (31, 31)), bx, by)
+            if np.isfinite(d):
+                self.size = float(np.clip(BLOB_K * d, BLOB_MIN, BLOB_MAX))
         self.det = Detector(self.fps)
-        blobs = self.det(g, self.amp_ref, (cx, cy), NEAR_R * max(self.w, self.h)) or []
+        blobs = self.det(g, self.amp_ref, (cx, cy), NEAR_R * self.size) or []
         for x, y, a in blobs:
             self._new(x, y, a)
         near = [t for t in self.tracks.values() if np.hypot(t.pos[0] - cx, t.pos[1] - cy) <= max(self.w, self.h)]
@@ -366,7 +378,7 @@ class Kin:
         focus = (t.pos[0] + t.x[2], t.pos[1] + t.x[3]) if t is not None else None
         g8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         self._g = g8.astype(np.float32)
-        blobs = self.det(g8, self.amp_ref, focus, NEAR_R * max(self.w, self.h))
+        blobs = self.det(g8, self.amp_ref, focus, NEAR_R * self.size)
         if blobs is None:                                  # a broken frame is skipped; several in a row = signal loss,
             self.broken += 1                               # after which the old tracks are worthless
             if self.broken >= GAP_FRAMES and self.state != 'gap':
@@ -527,7 +539,7 @@ class Kin:
                 if t.hits < MIN_OBS:
                     continue
                 da = np.log(max(t.amp, 1e-3) / self.amp_ref) / 0.35 if self.amp_ref else 0.0
-                reach = 3 * max(self.w, self.h) + 4.0 * gap
+                reach = 3 * self.size + 4.0 * gap
                 dp = np.hypot(t.pos[0] - self.last_pos[0], t.pos[1] - self.last_pos[1]) / reach
                 out.append((da ** 2 + 4 * dp ** 2, t))
                 continue
@@ -537,7 +549,7 @@ class Kin:
             if gap < SHORT_GAP and prof is not None:        # a short loss: it cannot be far from where it was heading
                 px = self.last_pos[0] + self.last_v[0] * gap
                 py = self.last_pos[1] + self.last_v[1] * gap
-                reach = 3 * max(self.w, self.h) + (prof[0] + 2 * prof[1]) * gap
+                reach = 3 * self.size + (prof[0] + 2 * prof[1]) * gap
                 if np.hypot(t.pos[0] - px, t.pos[1] - py) > reach:
                     continue
             out.append((d, t))
