@@ -31,6 +31,12 @@ in every run since 3c693bb; KIN1 = runs/shake/0003). Ask the user before re-runn
 Never the holdouts (`exp_kin_train.HOLDOUT_1/2`): they were used once (2026-11-27) and are spent; a new exam needs new
 labelled videos. Results: `runs/shake/NNNN/` (index.html: Overview / By start / By click).
 
+**4a. The Benchmark tab has the short shake** (checkbox "shake the click", `dtc bench run --shake`; skill `sot-bench`): 4 starts
+x 3 box sizes = 12 clicks, F1 mean / sd / worst, the clip of the typical click and 12 Gantt rows - use it to LOOK at a version
+(where each click loses the target). The decision rule stays on `dtc shake` (32 clicks, saved baselines): the numbers are not
+interchangeable - the benchmark starts at the first frame with the target >= min size (8 px), `dtc shake` at the first
+labelled frame (small_01 KIN1: 0.829 vs 0.811; small_02 / small_03 agree to 3 digits).
+
 **4b. Gap benchmark** when the change touches holding or re-acquisition: `python -u src/exp_gaps.py --out runs/gaps/NNNN
 --models KIN<n>` (`--smoke` first). 829 trials on `small/`: click 3 s / 7 s before a point, snow gap 0.5-2 s and / or a 40 px
 frame shift, 4 s scored, exact truth. Read: "on target before the gap" (holding), then back / wrong / none among those,
