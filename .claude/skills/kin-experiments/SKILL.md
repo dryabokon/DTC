@@ -1,6 +1,6 @@
 ---
 name: kin-experiments
-description: The protocol for trying ideas on the small-object tracker (KIN1, KIN2, ...) - one hypothesis per version, a new model name per version, smoke test, shake benchmark (dtc shake) on the dev videos against the current best, a decision rule fixed in advance, and the experiments journal docs/kin_experiments.md. Use before changing KIN's logic or when the user asks to test a hypothesis, compare versions or check stability against the click.
+description: The protocol for trying ideas on the small-object tracker (KIN1, KIN2, ...) - one hypothesis per version, a new model name per version, smoke test, shake benchmark (dtc shake) on the dev videos against the current best, the gap benchmark (src/exp_gaps.py, hundreds of forced re-acquisitions), a decision rule fixed in advance, and the experiments journal docs/kin_experiments.md. Use before changing KIN's logic or when the user asks to test a hypothesis, compare versions or check stability against the click.
 ---
 
 # KIN experiments
@@ -10,6 +10,9 @@ Why a protocol: in one day we lost a working version (rewritten in place), sat a
 
 **0. Diagnose before a version.** Find by frames why the best version fails (which start, which frame, what it picked
 and why) before writing a hypothesis: five versions (E1-E5) guessed a cause and each won on one video and lost on another.
+Name the LAYER first (detector -> association of blobs to tracks -> choice of the target): E1-E5 changed the choice, while
+26 of 26 KIN1 losses without a gap were in the association (another track took the target's blob; found in E6 with
+`hold.py` + `trace.py`). Look at the frames too (`frames.py`): the "gap" of small_02 turned out to be a camera jerk past HUD text.
 
 **1. Hypothesis, one sentence, with the expected effect** - "training the selector on short references halves the spread by
 start frame on small_02". Write it into `docs/kin_experiments.md` BEFORE running (next free number E<n>).
@@ -28,9 +31,19 @@ in every run since 3c693bb; KIN1 = runs/shake/0003). Ask the user before re-runn
 Never the holdouts (`exp_kin_train.HOLDOUT_1/2`): they were used once (2026-11-27) and are spent; a new exam needs new
 labelled videos. Results: `runs/shake/NNNN/` (index.html: Overview / By start / By click).
 
+**4b. Gap benchmark** when the change touches holding or re-acquisition: `python -u src/exp_gaps.py --out runs/gaps/NNNN
+--models KIN<n>` (`--smoke` first). 829 trials on `small/`: click 3 s / 7 s before a point, snow gap 0.5-2 s and / or a 40 px
+frame shift, 4 s scored, exact truth. Read: "on target before the gap" (holding), then back / wrong / none among those,
+split by "look-alike near". ONE model per run (~8 min with 14 processes; several models at once crawl at ~1 trial / s).
+Saved: KIN1 `runs/gaps/0001/trials_KIN1.jsonl`, KIN6 `0002`, KIN8 `0003` - do not re-run them. The stand shows what shake
+cannot (3 videos = a handful of real events), but it has no HUD-under-the-target case: a gain seen only in shake on one
+video rests on one event - say so.
+
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
-does not count - one click's number is luck.
+does not count - one click's number is luck. Report "by the letter" honestly and add what the letter hides: KIN6 passed
+with small_02 mean 0.648 -> 0.498 (stably wrong, sd 0.009); KIN8 failed on sd 0.029 vs 0.027 with mean and worst higher
+on all three. The user picks the new best - do not change it or the defaults yourself.
 
 **6. Journal**: fill the entry - version, commit, shake run, the table (mean / sd / worst per video per model), decision, one
 line why. Rejected versions stay in the code and in the journal (we learn what does not work).
@@ -53,6 +66,9 @@ selector-only hypotheses. Detector / tracker changes always need the full shake.
 
 **Tools**: local, not in git: `runs/kin_eval/tools/` (diag_kin.py per-start segments and target switches, cands.py
 candidate distances per frame, why.py why the profile does not learn, frames.py contact sheet with GT, hard.py top-1 by
-feature set at decision moments). `src/exp_shake.py` (shake), `src/exp_kin_eval.py` (one video, which object the box was on, events),
+feature set at decision moments; hold.py click every N frames and classify the first loss, accepts flag overrides like
+`KIN6:reach_px=0`; trace.py per-frame state, distance to GT, nearest tracks; tgt.py follow the target track; who.py life of
+given track ids; polarity.py target fades; scene_look.py look-alikes from the gap stand's scene cache). Args in their headers.
+`src/exp_gaps.py` (gap benchmark), `src/exp_shake.py` (shake), `src/exp_kin_eval.py` (one video, which object the box was on, events),
 `src/exp_kin_train.py` (selector training, by-rule split), `src/exp_kin_profiles.py` + `exp_kin_classify.py` (profiles,
 separability), skill `synth-small` (synthetic videos, data sets).

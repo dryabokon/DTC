@@ -22,8 +22,9 @@ Measured on videos/small/*: GT box median 10-13 px, core ~6-8 px with a dark hal
   Seconds per video, no app needed; the benchmark (`dtc bench run --local --models KIN,... --seqs ...`) stays the reference.
   Cyrillic sequence names (small_02): run python with `PYTHONUTF8=1`.
 
-**KIN1 ... KIN5** (`src/utils_tracker_kin.py`, benchmark-only, all in the Benchmark list; `KIN` = alias of KIN2; KIN1 is the
-accepted best, KIN3-KIN5 = KIN1 + one change each, see `docs/kin_experiments.md` and skill `kin-experiments`): KIN1 picks the
+**KIN1 ... KIN8** (`src/utils_tracker_kin.py`, benchmark-only, all in the Benchmark list; `KIN` = alias of KIN2; KIN1 is the
+accepted best, KIN3-KIN5 = KIN1 + one change each in the choice, KIN6-KIN8 = KIN1 + changes in the association layer
+(target track owns its blob / yields to an established track / alibi), see `docs/kin_experiments.md` and skill `kin-experiments`): KIN1 picks the
 target by hand rules (speed + turn profile), KIN2 by the learned selector `models/kin_select.joblib` (`src/exp_kin_train.py`:
 trained on synth + dev-small + train-other, holdouts never read; reference profile aged 0-6 s). Common: DoG blob detector (threshold relative to the
 target's own strength), Kalman + Hungarian over ALL blobs (velocities frozen while two tracks cross), target picked by its
