@@ -128,3 +128,24 @@ is not higher, and the mean is higher on most videos.
 - KIN2 selector trained also on short references (4-24 points): the first seconds after a click.
 - Anchor reference = the target at the click, besides the last 2 s (a wrong pick must not repaint the profile).
 - Keep 2-3 hypotheses in the first seconds when look-alikes are near (delayed commitment).
+
+## E6 - KIN6: the target track owns its blob (2026-11-27)
+
+- New measurement first: the gap benchmark `src/exp_gaps.py` (hundreds of forced re-acquisitions with exact truth: a click on
+  the ground truth 3 s / 7 s before a gap point, a snow gap of 0.5 / 1 / 2 s and / or a camera shift of 40 px, 4 s scored after
+  it). KIN1, runs/gaps/0001 (829 trials, 598 with the box on the target just before the gap): back on the target 0.774, on
+  something else 0.077, no box 0.149; target alone 0.951, a look-alike within 120 px 0.530. The gap length and the shift
+  hardly matter (0.75-0.79). The surprise: KIN1 is on the target before the gap in only 0.75 of the trials (small_02: 0.12).
+- Diagnosis (runs/kin_eval/tools/hold.py: a click every 24 frames, 168 frames, no gap): every loss, 26 of 26 on the three dev
+  videos, is "another track took the target's blob while a companion track was near": a second peak on the blob or a weak
+  neighbour becomes a track, the pair is "a crossing" (both velocities frozen), the newcomer wins the blob in the assignment,
+  the target track coasts and, with its inflated gate, jumps up to 80 px. KIN2-KIN5 changed the choice; the loss is in the
+  association layer. Also: the target fades for 2-4 frames (small_02: 7 episodes, small_03: 4), then a weak peak near it is taken.
+- Hypothesis: if the target track takes its blob before the other tracks (nearest in its gate and at least 0.4 x as bright as
+  it was, else it coasts), a partner freezes a velocity only if it is confirmed and at least 0.6 x as strong, and no track
+  reaches further than 12 px + 4 px per missed frame, then the box is on the target before the gap in > 0.90 of the gap
+  trials (KIN1 0.75), "back" in the gap benchmark does not fall, and in the shake the mean rises on most dev videos with
+  worst / sd within the rule (small_02 worst above 0.349).
+- Version: `KIN6` = KIN1 + `target_first`, `freeze_ratio` 0.6, `reach_px` 12 (choice logic untouched). Baseline = KIN1 in
+  runs/shake/0003 and runs/gaps/0001 (not re-run). A fourth idea, merging peaks closer than 8 px, was dropped before the run:
+  on small_03 it moved the box from the body to the brighter plume (hold test 16 of 20 held vs 20 of 20 without it).

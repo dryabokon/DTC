@@ -81,13 +81,26 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
                        'learned': False, 'size_from_blob': True},
               # E5: motion alone ranks the target first at 0.73 of the decision moments, brightness + size alone at 0.85
               'KIN5': {'label': 'KIN5: KIN1 whose choice also compares brightness and blob size with the target', 'pi_ms': 17,
-                       'learned': False, 'look': True}}
+                       'learned': False, 'look': True},
+              # E6: without any gap KIN1 leaves the target because ANOTHER TRACK takes the target's blob (26 of 26 losses on the dev
+              # videos, runs/kin_eval/tools/hold.py): a second peak on the same blob or a weak neighbour becomes a track, the two
+              # are "a crossing" (velocities frozen), the newcomer wins the blob and the target track coasts away
+              'KIN6': {'label': 'KIN6: KIN1 whose target track owns its blob (first pick of a blob as bright as it was, no freeze by a weak partner)',
+                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
                   'learn_after': PROBATION,   # frames after a pick before the profile learns again
                   'size_from_blob': False,    # search radii from the blob measured at the click (KIN4) instead of the click box
-                  'look': False}              # the profile distance also counts brightness and blob size vs the target (KIN5)
+                  'look': False,              # the profile distance also counts brightness and blob size vs the target (KIN5)
+                  # KIN6, the association layer (0 / False = as KIN1):
+                  'dedup_px': 0.0,            # a peak this close to a stronger peak is its shoulder, not a blob of its own
+                  'target_first': False,      # the target track takes its blob (nearest in the gate AND as bright as it was) before the rest
+                  'freeze_ratio': 0.0,        # a partner closer than CLOSE_PX freezes a track's velocity only if it is confirmed and at
+                                              # least this x as strong (0: any partner does)
+                  'reach_px': 0.0}            # a track takes a blob at most reach_px + REACH_MISS x its missed frames from its prediction
+                                              # (0: the Kalman gate alone, which after 8 misses reaches 80 px)
+REACH_MISS = 4.0
 LOOK_TOL = 0.35                      # KIN5: log-ratio of brightness / blob size that counts as one unit of the profile distance
 BLOB_K, BLOB_MIN, BLOB_MAX = 2.5, 12.0, 24.0   # KIN4: radius scale = BLOB_K x blob diameter, clipped (dev: diameter 5-8 px)
 KIN_ALIASES = {'KIN': 'KIN2'}        # the name before the split (runs 0014-0019 used it): now the latest
@@ -316,6 +329,13 @@ class Kin:
 
     # ------------------------------------------------------------------------------------------------------------------
     def _associate(self, blobs):
+        L = self.learn
+        if L['dedup_px'] > 0 and blobs:                    # strongest first: a weaker peak next to a kept one is dropped
+            kept = []
+            for b in sorted(blobs, key=lambda b: -b[2]):
+                if all(np.hypot(b[0] - k[0], b[1] - k[1]) >= L['dedup_px'] for k in kept):
+                    kept.append(b)
+            blobs = kept
         ids = list(self.tracks)
         for i in ids:
             self.tracks[i].predict()
@@ -324,7 +344,14 @@ class Kin:
         for a in range(len(ids)):
             for b in range(a + 1, len(ids)):
                 if np.hypot(*(P[a] - P[b])) < CLOSE_PX:
-                    close.update((ids[a], ids[b]))
+                    if L['freeze_ratio'] > 0:
+                        ta, tb = self.tracks[ids[a]], self.tracks[ids[b]]
+                        if tb.hits >= CONFIRM and tb.amp >= L['freeze_ratio'] * ta.amp:
+                            close.add(ids[a])
+                        if ta.hits >= CONFIRM and ta.amp >= L['freeze_ratio'] * tb.amp:
+                            close.add(ids[b])
+                    else:
+                        close.update((ids[a], ids[b]))
         used, upd = set(), set()
         if ids and blobs:
             Z = np.array([(x, y) for x, y, _ in blobs])
@@ -334,8 +361,25 @@ class Kin:
                 Si = np.linalg.inv(t.S())
                 dz = Z - P[r]
                 m2 = np.einsum('ij,jk,ik->i', dz, Si, dz)
-                ok = (m2 < GATE_CHI2) | (np.hypot(dz[:, 0], dz[:, 1]) < GATE_MIN_PX)
+                dist = np.hypot(dz[:, 0], dz[:, 1])
+                ok = (m2 < GATE_CHI2) | (dist < GATE_MIN_PX)
+                if L['reach_px'] > 0:
+                    ok &= dist <= L['reach_px'] + REACH_MISS * t.miss
                 C[r, ok] = m2[ok]
+            tgt = self.target if self.state == 'track' else None
+            if L['target_first'] and tgt in self.tracks:
+                r = ids.index(tgt)
+                t = self.tracks[tgt]
+                amp = np.array([b[2] for b in blobs])
+                cost = C[r] + (np.log(np.maximum(amp, 1e-3) / max(t.amp, 1e-3)) / LOOK_TOL) ** 2
+                cost[amp < LOOKALIKE * t.amp] = 1e6        # the target fades for 2-4 frames (small_02): coast, do not take a weak peak
+                c = int(np.argmin(cost))
+                if cost[c] < 1e6:
+                    t.update(blobs[c][:2], blobs[c][2], self.n, freeze_v=tgt in close)
+                    used.add(c)
+                    upd.add(tgt)
+                    C[:, c] = 1e6
+                C[r, :] = 1e6
             rows, cols = linear_sum_assignment(C)
             for r, c in zip(rows, cols):
                 if C[r, c] >= 1e6:
