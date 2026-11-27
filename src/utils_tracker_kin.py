@@ -78,12 +78,17 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
                        'learned': False, 'learn_miss': 2, 'weak_close': 0.6, 'learn_after': 24},
               # E5: the click's size set every search radius (KIN3 small_02: clicks of 80 % 0.50, 120 % 0.77)
               'KIN4': {'label': 'KIN4: KIN1 whose search radii come from the measured blob, not from the click size', 'pi_ms': 15,
-                       'learned': False, 'size_from_blob': True}}
+                       'learned': False, 'size_from_blob': True},
+              # E5: motion alone ranks the target first at 0.73 of the decision moments, brightness + size alone at 0.85
+              'KIN5': {'label': 'KIN5: KIN1 whose choice also compares brightness and blob size with the target', 'pi_ms': 17,
+                       'learned': False, 'look': True}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
                   'learn_after': PROBATION,   # frames after a pick before the profile learns again
-                  'size_from_blob': False}    # search radii from the blob measured at the click (KIN4) instead of the click box
+                  'size_from_blob': False,    # search radii from the blob measured at the click (KIN4) instead of the click box
+                  'look': False}              # the profile distance also counts brightness and blob size vs the target (KIN5)
+LOOK_TOL = 0.35                      # KIN5: log-ratio of brightness / blob size that counts as one unit of the profile distance
 BLOB_K, BLOB_MIN, BLOB_MAX = 2.5, 12.0, 24.0   # KIN4: radius scale = BLOB_K x blob diameter, clipped (dev: diameter 5-8 px)
 KIN_ALIASES = {'KIN': 'KIN2'}        # the name before the split (runs 0014-0019 used it): now the latest
 
@@ -271,6 +276,12 @@ class Kin:
         mine = [b for b in first if np.hypot(b[0] - cx, b[1] - cy) <= max(self.w, self.h)]
         self.amp0 = self.amp_ref = max(b[2] for b in mine) if mine else None    # how strong the target is: look-alikes are near it
         self.size = max(self.w, self.h)                                 # the scale of every search radius
+        self.size_ref, self._sizes = None, {}                           # KIN5: the target's blob diameter; this frame's per track
+        if self.learn['look'] and mine:
+            bx, by, _ = max(mine, key=lambda b: b[2])
+            gf = g.astype(np.float32)
+            d = blob_size(gf, cv2.blur(gf, (31, 31)), bx, by)
+            self.size_ref = float(d) if np.isfinite(d) else None
         if self.learn['size_from_blob'] and mine:
             bx, by, _ = max(mine, key=lambda b: b[2])
             gf = g.astype(np.float32)
@@ -362,7 +373,22 @@ class Kin:
         if prof is None:
             return 0.0
         ms, ss, mo, so = prof
-        return ((sp - ms) / max(ss, SPEED_TOL)) ** 2 + ((om - mo) / max(so, TURN_TOL)) ** 2
+        d = ((sp - ms) / max(ss, SPEED_TOL)) ** 2 + ((om - mo) / max(so, TURN_TOL)) ** 2
+        if self.learn['look']:
+            if self.amp_ref:
+                d += (np.log(max(t.amp, 1e-3) / self.amp_ref) / LOOK_TOL) ** 2
+            sz = self._size_of(t)
+            if self.size_ref and np.isfinite(sz):
+                d += (np.log(max(sz, 0.5) / self.size_ref) / LOOK_TOL) ** 2
+        return d
+
+    def _size_of(self, t):
+        """Blob diameter under a track in this frame (cached per frame; NaN near the border or on a flat patch)."""
+        if t.id not in self._sizes:
+            if self._bgr is None:
+                self._bgr = cv2.blur(self._g, (31, 31))
+            self._sizes[t.id] = blob_size(self._g, self._bgr, *t.pos)
+        return self._sizes[t.id]
 
     def _box(self, t):
         x, y = t.pos
@@ -378,6 +404,7 @@ class Kin:
         focus = (t.pos[0] + t.x[2], t.pos[1] + t.x[3]) if t is not None else None
         g8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         self._g = g8.astype(np.float32)
+        self._sizes, self._bgr = {}, None
         blobs = self.det(g8, self.amp_ref, focus, NEAR_R * self.size)
         if blobs is None:                                  # a broken frame is skipped; several in a row = signal loss,
             self.broken += 1                               # after which the old tracks are worthless
@@ -410,6 +437,10 @@ class Kin:
                         self.prof.append(m)
                     if self.amp_ref:
                         self.amp_ref = float(np.clip(0.98 * self.amp_ref + 0.02 * t.amp, 0.5 * self.amp0, 2.0 * self.amp0))
+                    if self.learn['look']:
+                        d = self._size_of(t)
+                        if np.isfinite(d):
+                            self.size_ref = d if self.size_ref is None else 0.98 * self.size_ref + 0.02 * d
                 self._maybe_switch(probation=not trusted)
                 t = self.tracks.get(self.target)
                 if t is not None and t.miss <= SHOW_MISS:

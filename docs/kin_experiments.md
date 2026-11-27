@@ -97,6 +97,16 @@ is not higher, and the mean is higher on most videos.
   S ~20 (2 x its click) and lost the +20 start. The scale 2.5 x diameter is wrong for both: the radius should not follow
   the blob diameter this way. Possible next: S fixed in px, or S from the click but clipped to a floor.
 
+## E5 - KIN5: the choice also compares brightness and blob size (2026-11-27)
+
+- Why: feature check (oracle reference, 23 real videos, boosting, out-of-video): top-1 at decision moments with motion only
+  0.73, brightness + size only 0.85, all 0.88 (look-alike near: 0.78 / 0.79 / 0.83); without position 0.84. KIN1 chooses
+  by motion only (speed + turn). Only 5 decision moments after a >= 1 s gap in the data: that case cannot be judged there.
+- Hypothesis: adding (log brightness ratio / 0.35)^2 + (log blob-size ratio / 0.35)^2 vs the target to KIN1's profile
+  distance raises the mean on most dev videos with worst / sd within the rule (small_02 worst above 0.349).
+- Version: `KIN5` = KIN1 + `look` (reference: brightness amp_ref as before, blob diameter measured at the click, both
+  updated while the profile learns). Baseline = KIN1 in runs/shake/0003 (not re-run).
+
 ## Next (not run yet; numbers are given when a version is made)
 
 - Diagnose KIN3 small_02 start +10 (0.47 with a ready profile): what makes the look-alike win after the gap.
