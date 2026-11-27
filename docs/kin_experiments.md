@@ -149,3 +149,42 @@ is not higher, and the mean is higher on most videos.
 - Version: `KIN6` = KIN1 + `target_first`, `freeze_ratio` 0.6, `reach_px` 12 (choice logic untouched). Baseline = KIN1 in
   runs/shake/0003 and runs/gaps/0001 (not re-run). A fourth idea, merging peaks closer than 8 px, was dropped before the run:
   on small_03 it moved the box from the body to the brighter plume (hold test 16 of 20 held vs 20 of 20 without it).
+- Gap benchmark runs/gaps/0002 (KIN6, the same 829 trials as KIN1 in 0001):
+
+| | on target before the gap | back | wrong | none | hit share |
+|---|---|---|---|---|---|
+| KIN1 all (n 598) | 0.75 | 0.774 | 0.077 | 0.149 | 0.658 |
+| KIN6 all (n 755) | 0.91 | 0.829 | 0.093 | 0.078 | 0.710 |
+| KIN1 look-alike near | 0.58 | 0.530 | 0.163 | 0.307 | 0.424 |
+| KIN6 look-alike near | 0.84 | 0.699 | 0.182 | 0.119 | 0.570 |
+| KIN1 small_01 / small_02 / small_03 | 0.84 / 0.12 / 0.77 | 0.832 / 0.625 / 0.693 | | | |
+| KIN6 small_01 / small_02 / small_03 | 0.94 / 0.45 / 0.96 | 0.811 / 0.968 / 0.838 | | | |
+
+  (back / wrong / none over the trials that were on the target before the gap, so KIN6 is scored on 157 harder trials more.)
+- Shake: see the table in E8 (KIN6, KIN7 and KIN8 were run together).
+
+## E7 - KIN7: the target track does not take a blob that belongs to another track (2026-11-27)
+
+- Diagnosis (KIN6, small_02, exact click, start +0: F1 0.502 vs KIN1 0.875): KIN6 holds frames 1-207 without a miss (KIN1: five
+  breaks), but on the camera jerk at 208 (the picture jumps ~100 px, one black frame; the target is visible again from 216,
+  the labels have no box 208-258) its target track, having the first pick, takes the HUD glyph "2143 m" 8 px away, which an
+  old track was sitting on, and stays there: W 259-455. KIN1 lost the target at 214 and re-acquired it at 267.
+- Hypothesis: if the first pick skips a blob that fits (place + brightness) a track of >= 12 frames better than it fits the
+  target, the target is declared lost on the jerk instead of moving to the glyph; small_02 in the shake is not below KIN6
+  on any start, the other two videos unchanged.
+- Version: `KIN7` = KIN6 + `yield_owned`.
+
+## E8 - KIN8: alibi - what was seen next to the target is not the target (2026-11-27)
+
+- Diagnosis (KIN7, small_02): the target is now lost on the jerk (frame 228), and the CHOICE takes a glyph (W 259-455 on three
+  of four starts). Why a static glyph passes the motion profile: the glyphs are closer than CLOSE_PX to each other, so their
+  tracks are "a crossing" for ever, their velocities are frozen and never sampled again - a track that hopped from the
+  target to a glyph still "moves" at the 1.4 px / frame it had (the target's profile: 1.8 +- 0.9). The 1 s overlay test of
+  the detector does not see the glyphs: clouds move under thin text.
+- Hypothesis: three exclusions that need no score - (a) a track seen together with the clicked target, 20 px away, for 12
+  frames is another object (until the two come within CLOSE_PX); (b) a pixel that is a peak for 16 frames while the target
+  is tracked elsewhere is a fixed place (HUD), remembered for good; the target itself takes a blob there only if it is
+  0.7 x as bright as the target was; (c) a track without a velocity sample in the last 48 frames has no motion to compare
+  - learnt only until the first loss (the click is the truth; a wrong pick must not give the real target an alibi). Expected:
+  small_02 in the shake: worst above 0.6 (KIN1 0.349) and sd below 0.1 (KIN1 0.199); small_01 / small_03 as KIN6.
+- Version: `KIN8` = KIN7 + `alibi`.

@@ -86,7 +86,16 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
               # videos, runs/kin_eval/tools/hold.py): a second peak on the same blob or a weak neighbour becomes a track, the two
               # are "a crossing" (velocities frozen), the newcomer wins the blob and the target track coasts away
               'KIN6': {'label': 'KIN6: KIN1 whose target track owns its blob (first pick of a blob as bright as it was, no freeze by a weak partner)',
-                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0}}
+                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0},
+              # E7: on the camera jerk of small_02 (frame 208) KIN6's target track, having the first pick, took a HUD glyph that an
+              # old track was sitting on and stayed there for 197 frames; KIN1 lost the target there and re-acquired it
+              'KIN7': {'label': 'KIN7: KIN6 whose target track does not take a blob that an established track explains better',
+                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True},
+              # E8: after the jerk of small_02 the choice took a HUD glyph ("2143 m"): the glyph tracks are closer than CLOSE_PX to
+              # each other, so their velocities are frozen and a static glyph "moves" at the 1.4 px / frame it once had - like the target
+              'KIN8': {'label': 'KIN8: KIN7 + alibi: what was seen next to the target while it was tracked is never picked as the target',
+                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True,
+                       'alibi': True}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
@@ -98,8 +107,15 @@ LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this man
                   'target_first': False,      # the target track takes its blob (nearest in the gate AND as bright as it was) before the rest
                   'freeze_ratio': 0.0,        # a partner closer than CLOSE_PX freezes a track's velocity only if it is confirmed and at
                                               # least this x as strong (0: any partner does)
-                  'reach_px': 0.0}            # a track takes a blob at most reach_px + REACH_MISS x its missed frames from its prediction
+                  'reach_px': 0.0,            # a track takes a blob at most reach_px + REACH_MISS x its missed frames from its prediction
                                               # (0: the Kalman gate alone, which after 8 misses reaches 80 px)
+                  'yield_owned': False,       # KIN7: the first pick skips a blob that fits (place + brightness) a track of >= MIN_OBS
+                                              # frames better than it fits the target
+                  'alibi': False}             # KIN8: tracks seen together with the clicked target are not candidates (see Kin._alibi)
+ALIBI_N, ALIBI_PX = 12, 2 * CLOSE_PX  # frames a track was seen together with the target, at least this far from it
+FIXED_N = 16                         # a peak on the same pixel (+-1) for this many frames more than it was absent = a fixed place (HUD)
+FIXED_AMP = 0.7                      # the target takes a blob on a fixed place only if it is this x as bright as the target was
+FRESH = 48                           # frames: velocity samples older than this say nothing about how a track moves now
 REACH_MISS = 4.0
 LOOK_TOL = 0.35                      # KIN5: log-ratio of brightness / blob size that counts as one unit of the profile distance
 BLOB_K, BLOB_MIN, BLOB_MAX = 2.5, 12.0, 24.0   # KIN4: radius scale = BLOB_K x blob diameter, clipped (dev: diameter 5-8 px)
@@ -319,6 +335,9 @@ class Kin:
         self.broken = 0                                                # broken frames in a row
         self.thist = collections.deque(maxlen=4 * SEL_REF)             # the target's history rows (reference for the selector)
         self.sel_rival, self.sel_bad = (None, 0), 0
+        self.co, self.alibi = {}, set()                                # KIN8, see _alibi
+        self.stat = np.zeros(g.shape, np.float32)                      # how long each pixel has been a peak
+        self.fixed = np.zeros(g.shape, bool)                           # fixed places (latched)
         self.active = True
         return True
 
@@ -373,6 +392,15 @@ class Kin:
                 amp = np.array([b[2] for b in blobs])
                 cost = C[r] + (np.log(np.maximum(amp, 1e-3) / max(t.amp, 1e-3)) / LOOK_TOL) ** 2
                 cost[amp < LOOKALIKE * t.amp] = 1e6        # the target fades for 2-4 frames (small_02): coast, do not take a weak peak
+                if L['alibi']:                              # a glyph the target passes by is not the target
+                    for c2, (x2, y2, a2) in enumerate(blobs):
+                        if a2 < FIXED_AMP * t.amp and self._on_fixed(x2, y2):
+                            cost[c2] = 1e6
+                if L['yield_owned']:
+                    for r2, i2 in enumerate(ids):
+                        u = self.tracks[i2]
+                        if i2 != tgt and u.hits >= MIN_OBS and u.miss == 0:
+                            cost[C[r2] + (np.log(np.maximum(amp, 1e-3) / max(u.amp, 1e-3)) / LOOK_TOL) ** 2 < cost] = 1e6
                 c = int(np.argmin(cost))
                 if cost[c] < 1e6:
                     t.update(blobs[c][:2], blobs[c][2], self.n, freeze_v=tgt in close)
@@ -462,7 +490,10 @@ class Kin:
         self.broken = 0
         if self.state == 'gap':
             self.state = 'lost'
+        self._blobs = blobs
         close = self._associate(blobs)
+        if self.learn['alibi']:
+            self._alibi()
         if self.sel is not None:
             self._record(close)
         if self.sel is not None and len(self.thist) >= 8:
@@ -501,6 +532,43 @@ class Kin:
             return self._box(pick), 0.5
         self.debug.append((self.n, 'lost', None))
         return None, 0.0
+
+    def _alibi(self):
+        """Who cannot be the target. Until the first loss the target track IS the clicked object, so
+          - a track updated in the same frames, ALIBI_PX away from it, is another object: it has an alibi for as long as it
+            lives (a look-alike that was already in the picture). The alibi ends if the two come within CLOSE_PX (a crossing
+            may swap them);
+          - a pixel that stays a peak for FIXED_N frames, away from the target, is a fixed place (a HUD glyph; a real object
+            does not stand still to a pixel under a moving camera). It is remembered for good: tracks come and go on a glyph,
+            hop between neighbouring glyphs and are born again after a signal loss.
+        Neither is a candidate after a loss. After the first loss nothing is added: a wrong pick must not give the real target
+        an alibi, and a lost target that hangs still in the picture must not become a fixed place."""
+        t = self.tracks.get(self.target) if self.state == 'track' and self.picked_at is None else None
+        if t is None or t.miss:
+            return
+        H, W = self.stat.shape
+        self.stat -= 0.5
+        for x, y, _ in self._blobs:
+            if np.hypot(x - t.pos[0], y - t.pos[1]) >= CLOSE_PX:
+                xi, yi = int(round(x)), int(round(y))
+                self.stat[max(0, yi - 1):yi + 2, max(0, xi - 1):xi + 2] += 1.5
+        np.clip(self.stat, 0, 2 * FIXED_N, out=self.stat)
+        self.fixed |= self.stat >= FIXED_N
+        for u in self.tracks.values():
+            if u.id == t.id or u.miss:
+                continue
+            d = np.hypot(u.pos[0] - t.pos[0], u.pos[1] - t.pos[1])
+            if d < CLOSE_PX:
+                self.co[u.id] = 0
+                self.alibi.discard(u.id)
+            elif d >= ALIBI_PX:
+                self.co[u.id] = self.co.get(u.id, 0) + 1
+                if self.co[u.id] >= ALIBI_N:
+                    self.alibi.add(u.id)
+
+    def _on_fixed(self, x, y):
+        xi, yi = int(round(x)), int(round(y))
+        return bool(0 <= yi < self.fixed.shape[0] and 0 <= xi < self.fixed.shape[1] and self.fixed[yi, xi])
 
     def _may_learn(self, t, close):
         """May this frame of the target extend its motion profile? KIN1: only a clean, trusted, uncrowded update. KIN3 also
@@ -609,6 +677,9 @@ class Kin:
         out = []
         for t in self.tracks.values():
             if t.miss > 0:
+                continue
+            if self.learn['alibi'] and (t.id in self.alibi or self._on_fixed(*t.pos)       # KIN8: seen next to the target / a HUD place /
+                                        or not t.vel or self.n - t.vel[-1][0] > FRESH):    # velocity frozen for so long that it says nothing
                 continue
             if prof is None:                                # lost before a profile was learnt: brightness + place only
                 if t.hits < MIN_OBS:
