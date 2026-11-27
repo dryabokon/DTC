@@ -72,7 +72,14 @@ REL_NAMES = ['d_amp', 'd_size', 'd_speed', 'd_turn', 'd_straight', 'd_pos', 'gap
 
 # Versions are separate models (never rewrite one in place: the benchmark must be able to run the old one next to the new).
 KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice (speed + turn)', 'pi_ms': 15, 'learned': False},
-              'KIN2': {'label': 'KIN2: KIN1 + learned choice of the target (models/kin_select.joblib)', 'pi_ms': 20, 'learned': True}}
+              'KIN2': {'label': 'KIN2: KIN1 + learned choice of the target (models/kin_select.joblib)', 'pi_ms': 20, 'learned': True},
+              # E3: on small_02 KIN1 learnt its profile in 11-26 of ~200 frames (misses, a weak partner < CLOSE_PX, probation)
+              'KIN3': {'label': 'KIN3: KIN1 whose motion profile also learns through short misses and weak neighbours', 'pi_ms': 15,
+                       'learned': False, 'learn_miss': 2, 'weak_close': 0.6, 'learn_after': 24}}
+# How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
+LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
+                  'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
+                  'learn_after': PROBATION}   # frames after a pick before the profile learns again
 KIN_ALIASES = {'KIN': 'KIN2'}        # the name before the split (runs 0014-0019 used it): now the latest
 
 
@@ -242,6 +249,8 @@ class Kin:
         self.debug = []                                   # (n, state, target id) for the analysis scripts
         learned = KIN_MODELS[KIN_ALIASES.get(model, model)]['learned'] if KIN_ALIASES.get(model, model) in KIN_MODELS else True
         self.sel = selector if selector is not None else (load_selector(models_dir) if learned else None)   # None -> hand rules
+        spec = KIN_MODELS.get(KIN_ALIASES.get(model, model), {})
+        self.learn = {k: spec.get(k, v) for k, v in LEARN_DEFAULTS.items()}
 
     @property
     def is_active(self):
@@ -383,7 +392,7 @@ class Kin:
             else:
                 self.last_pos, self.last_v = t.pos, (t.x[2], t.x[3])
                 trusted = self.picked_at is None or self.n - self.picked_at >= PROBATION
-                if trusted and t.miss == 0 and t.id not in close:
+                if self._may_learn(t, close):
                     m = t.motion(last=TURN_K + 4)
                     if m is not None:
                         self.prof.append(m)
@@ -405,6 +414,23 @@ class Kin:
             return self._box(pick), 0.5
         self.debug.append((self.n, 'lost', None))
         return None, 0.0
+
+    def _may_learn(self, t, close):
+        """May this frame of the target extend its motion profile? KIN1: only a clean, trusted, uncrowded update. KIN3 also
+        learns through short misses and next to a clearly weaker partner (clutter, a HUD label): otherwise on real video the
+        profile is rarely ready when a re-acquisition needs it."""
+        L = self.learn
+        if self.picked_at is not None and self.n - self.picked_at < L['learn_after']:
+            return False
+        if t.miss > L['learn_miss']:
+            return False
+        if t.id in close:
+            if L['weak_close'] <= 0:
+                return False
+            for u in self.tracks.values():
+                if u.id != t.id and np.hypot(u.pos[0] - t.pos[0], u.pos[1] - t.pos[1]) < CLOSE_PX and u.amp >= L['weak_close'] * t.amp:
+                    return False
+        return True
 
     # ---- learned selector ----------------------------------------------------------------------------------------------
     def _record(self, close):

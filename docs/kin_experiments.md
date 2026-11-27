@@ -46,7 +46,22 @@ is not higher, and the mean is higher on most videos.
 - Decision vs KIN1: NOT accepted by the rule (small_03: worst 0.551 vs 0.874, sd 0.122 vs 0.020). Better on small_01, equal on
   small_02. Both kept; next hypotheses below.
 
+## E3 - KIN3: KIN1 whose motion profile is not starved (2026-11-27)
+
+- Diagnosis (KIN1, small_02, exact click, laptop): GT has no box 208-258 (flash, camera re-pointed); after it a look-alike of
+  the same brightness flies near the target. Re-acquisition uses the target's motion profile only if it was learnt (24
+  clean frames), but it learnt in 11-26 of ~200 frames: the target track missed (34-74), a weak partner < 10 px made it a
+  "crossing" (16-74), probation after a pick (48-110). Only start +0 had a profile (frame 193); the others fell back to
+  brightness + place = a coin flip (F1 by start 0.875 / 0.495 / 0.856 / 0.391).
+- Hypothesis: learning the profile also when (a) the target missed 1-2 frames, (b) the only partners closer than CLOSE_PX are
+  weaker than 0.6 x the target, (c) 24 frames after a pick instead of 48 (switching probation unchanged), gives a profile
+  before frame 208 on every start, so on small_02 the worst F1 rises above 0.349 and the sd falls below 0.190, while
+  small_01 / small_03 stay within the rule.
+- Version: `KIN3` = KIN1 + those three learning conditions (hand rules, no selector).
+
 ## Next (not run yet)
+
+- E4: abstain rule - the true candidate missing for one frame must not let its rival win the margin (start +30, frame 392).
 
 - E3: box size from the measured blob, not from the click (the click size sets the search radius; 80 % clicks were best on
   all three videos for KIN2).
