@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+import zlib
 from multiprocessing import Pool
 
 import numpy as np
@@ -57,7 +58,7 @@ def job(args):
     with_box = sorted(f for f, b in gt.items() if b)
     last = with_box[-1]
     start = next(f for f in with_box if f >= with_box[0] + off)
-    rng = np.random.default_rng(abs(hash((seq, off))) % 2 ** 32)
+    rng = np.random.default_rng(zlib.crc32(f'{seq}|{off}'.encode('utf-8')))   # not hash(): it is salted per process
     box = perturbed(gt[start], kind, rng)
     vid = [f for f in glob.glob(glob.escape(stem) + '.*') if not f.endswith(('.jsonl', '.json', '.txt'))][0]
     cap = cv2.VideoCapture(vid)
