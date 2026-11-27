@@ -30,8 +30,11 @@ does not count - one click's number is luck.
 **6. Journal**: fill the entry - version, commit, shake run, the table (mean / sd / worst per video per model), decision, one
 line why. Rejected versions stay in the code and in the journal (we learn what does not work).
 
-**7. Long runs**: run in the background, unbuffered (`-u` / PYTHONUNBUFFERED) into a log, a Monitor on that log that matches
-progress AND `Traceback|Error|EXIT`; after the run stop the monitors and kill leftover `tail.exe` (Windows keeps them).
+**7. Long runs**: run in the background, unbuffered (`-u` / PYTHONUNBUFFERED) into a log, and a Monitor on that log that
+reports progress AND `Traceback|Error` AND the end. Do NOT build the monitor on `tail -F`: an `exit` inside the read loop ends
+the loop, not `tail`, so the monitor and a `tail.exe` stay alive after the run (2026-11-27, twice). Poll instead, and stop:
+`n=0; while :; do c=$(grep -c 'F1 ' LOG); [ $c -ge $((n+16)) ] && { n=$c; echo "done $c"; }; grep -m1 -E 'Traceback|Error' LOG && break;
+grep -q DONE LOG && { echo DONE; break; }; sleep 20; done`. After the run: no monitor of it left, `Get-Process tail` empty.
 
 **Fast iteration** (when only the choice logic changes, not the detector / tracker): a cache of the candidates (tracks and
 their per-frame features) replayed with the new choice logic takes seconds instead of minutes - build it before a series of
