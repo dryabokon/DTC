@@ -40,7 +40,7 @@ and the tests. Two targets, one interface: "pi" (harness/pi_app.py, over SSH) an
 
   dtc test unit | smoke | integration [--sim] | quality     -> runs/<suite>/NNNN (report.md, metrics.json, manifest.json)
   dtc test unit | smoke | integration --local               the same on this PC (x86) -> runs/<suite>_x86/NNNN
-  dtc bench run [--preset quick|standard|full] [--models NANO,VIT] [--seqs campus,drone_ir] [--objects N]
+  dtc bench run [--preset quick|standard|full|hits] [--models NANO,VIT] [--seqs campus,drone_ir] [--objects N] [--shake]
                                    click-to-track benchmark on the Pi (as the web UI's Benchmark tab) -> runs/bench/NNNN
   dtc bench list | pull [NNNN|all] | cancel      (run / list / cancel --local: on this PC, results already in runs/bench/)
   dtc shake [--models KIN1,KIN2] [--seqs small/] [--smoke]   shake benchmark on this PC: starts +0/10/20/30 frames x shifted /

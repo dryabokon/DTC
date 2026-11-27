@@ -181,7 +181,7 @@
   .playhead { position: absolute; top: 18px; bottom: 22px; width: 1px; margin-left: -0.5px; background: var(--text); opacity: .9; pointer-events: none; display: none; }
   .clip { margin: 0; min-width: 0; } .clip video { width: 100%; display: block; background: #000; border-radius: 4px; }
   table.grid td.strips { padding-top: 4px; padding-bottom: 4px; } .f1cell { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
-  .f1cell b { min-width: 34px; text-align: right; } .f1cell canvas { display: block; }
+  .f1cell b { min-width: 34px; text-align: right; } .f1cell .sh { min-width: 92px; text-align: right; font-size: 12px; } .f1cell canvas { display: block; }
   .hscroll { overflow-x: auto; max-width: 100%; }   /* F1 by video: many models -> scroll the table, not clip it */
   .hscroll tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }   /* the video name stays in view */
   .clipHead { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 2px; }
@@ -255,6 +255,9 @@
       <div class="row"><label for="b_tracks">objects per video, smallest first</label><select id="b_tracks" style="width:90px"></select></div>
       <div class="row"><label for="b_minsize">min object size, px</label><input type="number" id="b_minsize" min="2" max="1000"></div>
       <p class="hint">Each object is tracked from the frame where it is first fully visible to the end of its track; every model starts from its ground-truth box.</p>
+      <div class="group">Click</div>
+      <label class="check"><input type="checkbox" id="b_shake"> shake the click <span class="hint" id="b_shake_hint"></span></label>
+      <p class="hint">Off: one exact click per object. On: every object is started from <span id="b_shake_what">several frames and box sizes</span>; the run reports the mean, the spread and the worst F1 over those clicks.</p>
     </div>
     <div>
       <div class="card">

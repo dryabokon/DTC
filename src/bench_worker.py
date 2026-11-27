@@ -8,6 +8,8 @@ Every frame is one of:
   fp    a box, but not on the target   (wrong place, or the target is not annotated on this frame)
   fn    the target is there, no box on it (no box at all, or the box is elsewhere - then the frame is fp and fn)
 precision = hit / (hit + fp), recall = hit / (hit + fn), F1; fps from the median time of one update.
+With shake (utils_bench) an object is several tasks - one per start frame and click size; the summary then also has, per model
+and per video, 'shake': the mean, spread and worst F1 over those clicks (each click's F1 over all its objects).
 Writes progress.json (about twice a second), frames.csv, results.json, report.md, and the clips of bench_render.py in video/.
 """
 import os
@@ -109,7 +111,7 @@ class Worker:
                 break
             seq = seqs[task['seq']]
             truth = B.load_tracks(seq)[task['track']]
-            label = f'{task["seq"]} · object {task["track"]} · from frame {task["start"]}'
+            label = f'{task["seq"]} · object {task["track"]} · from frame {task["start"]}' + (f' · click {task["size"]} %' if 'size' in task else '')
             self.p['current'] = {'task': ti + 1, 'label': label, 'frame': 0, 'frames': task['frames']}
             self.p['stage'] = 'running'
             cap = cv2.VideoCapture(seq['video'])
@@ -122,7 +124,7 @@ class Worker:
             scale = lambda b: [v * k for v in b]
             prep = (lambda f: cv2.resize(f, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)) if k < 1 else (lambda f: f)
             frame = prep(frame)
-            box0 = [int(round(v)) for v in scale(truth[task['start']])]
+            box0 = B.click_box(scale(truth[task['start']]), task.get('size'))
             fps = cap.get(cv2.CAP_PROP_FPS) or 25.0                     # the re-acquisition models count their gates in seconds
             T, acc = {}, {}
             for m in self.c['models']:
@@ -160,6 +162,7 @@ class Worker:
                 a = acc[m]
                 results.append({'task': ti, 'seq': task['seq'], 'track': task['track'], 'start': task['start'], 'frames': task['frames'],
                                 'median_side': task['median_side'], 'model': m, 'hit': a['hit'], 'fp': a['fp'], 'fn': a['fn'],
+                                **{k: task[k] for k in ('offset', 'size') if k in task},
                                 **prf(a['hit'], a['fp'], a['fn']), 'ms': round(float(np.median(a['ms'])), 1) if a['ms'] else None,
                                 'init_ms': a['init_ms'], 'stopped_at': a['stopped_at'], 'stop_reason': a['reason']})
             csv.flush()
@@ -178,7 +181,7 @@ class Worker:
                 self.p['current']['frame'] += nf
                 self.write_progress()
             try:
-                videos = bench_render.render(self.d, step)
+                videos = bench_render.render(self.d, step, B.shown_clicks(aggregate(self.c, results)['by_sequence']))
             except Exception as e:                      # no clips is not a failed benchmark
                 print(f'[ bench ] videos failed: {type(e).__name__}: {e}', flush=True)
         self.p['stage'] = 'report'
@@ -200,7 +203,22 @@ def _agg(rows):
     ms = [r['ms'] for r in rows if r['ms'] is not None]
     med = float(np.median(ms)) if ms else None
     return {'tasks': len(rows), 'hit': hit, 'fp': fp, 'fn': fn, **prf(hit, fp, fn),
-            'ms': round(med, 1) if med else None, 'fps': round(1000.0 / med) if med else None}
+            'ms': round(med, 1) if med else None, 'fps': round(1000.0 / med) if med else None, **shake_stats(rows)}
+# ----------------------------------------------------------------------------------------------------------------------
+def shake_stats(rows):
+    """{'shake': {clicks, mean, sd, worst, exact, shown, by_offset, by_size}} of a shaken run's rows, {} otherwise. One click =
+    one (start offset, size); its F1 is taken over all its objects, so a video with several objects is still 12 numbers.
+    shown = the typical click, the one the clip shows: F1 the closest to the mean (the exact click on a tie)."""
+    rows = [r for r in rows if 'size' in r]
+    if not rows:
+        return {}
+    f1 = lambda x: prf(*(sum(r[k] for r in x) for k in ('hit', 'fp', 'fn')))['f1'] or 0.0
+    clicks = {k: f1([r for r in rows if (r['offset'], r['size']) == k]) for k in sorted({(r['offset'], r['size']) for r in rows})}
+    v = np.array(list(clicks.values()))
+    part = lambda i: {str(x): round(float(np.mean([f for k, f in clicks.items() if k[i] == x])), 3) for x in sorted({k[i] for k in clicks})}
+    shown = min(clicks, key=lambda k: (round(abs(clicks[k] - float(v.mean())), 3), k != (0, 100), k))
+    return {'shake': {'clicks': len(v), 'mean': round(float(v.mean()), 3), 'sd': round(float(v.std()), 3), 'worst': round(float(v.min()), 3),
+                      'exact': clicks.get((0, 100)), 'shown': list(shown), 'shown_f1': clicks[shown], 'by_offset': part(0), 'by_size': part(1)}}
 # ----------------------------------------------------------------------------------------------------------------------
 def aggregate(c, results):
     models = {m: _agg([r for r in results if r['model'] == m]) for m in c['models']}
@@ -213,14 +231,22 @@ def report(cfg_all, summary, cancelled, elapsed):
          f'{cfg_all.get("created")} · {cfg_all.get("host")} · DTC {cfg_all.get("commit")} ({cfg_all.get("branch")}) · {B.fmt_s(elapsed)}', '',
          f'Each object (the {c["tracks"] or "all"} smallest per video, >= {c["min_size"]} px) is tracked as the app does it - the model with the '
          'app\'s loss rules - from its first full view to the end of its track. hit = box on the target (IoU >= 0.5 or centre within half the '
-         'target size + 2 px); fp = box not on the target; fn = target without a box on it.', '',
-         '| model | precision | recall | F1 | fps | ms | hit | fp | fn |', '|---|---|---|---|---|---|---|---|---|']
+         'target size + 2 px); fp = box not on the target; fn = target without a box on it.', '']
+    sh = bool(c.get('shake'))
+    if sh:
+        L += [f'Shaken click: every object is started {", ".join(f"+{o}" for o in B.SHAKE_OFFSETS)} frames after its first full view, with the '
+              f'ground-truth box at {" / ".join(map(str, B.SHAKE_SIZES))} % of its size. F1 mean / sd / worst are over those clicks; precision, '
+              'recall and F1 are over all of them together.', '']
+    extra = lambda v: f' {v["shake"]["mean"]} | {v["shake"]["sd"]} | {v["shake"]["worst"]} | {v["shake"]["exact"]} |' if v.get('shake') else ' | | | |' if sh else ''
+    L += ['| model | precision | recall | F1 | fps | ms | hit | fp | fn |' + (' F1 mean | F1 sd | F1 worst | F1 exact click |' if sh else ''),
+          '|---|---|---|---|---|---|---|---|---|' + ('---|---|---|---|' if sh else '')]
     for m, v in summary['models'].items():
         if v:
-            L.append(f'| {m} | {v["precision"]} | {v["recall"]} | {v["f1"]} | {v["fps"]} | {v["ms"]} | {v["hit"]} | {v["fp"]} | {v["fn"]} |')
-    L += ['', '| sequence | ' + ' | '.join(f'{m} F1' for m in c['models']) + ' |', '|---' * (len(c['models']) + 1) + '|']
+            L.append(f'| {m} | {v["precision"]} | {v["recall"]} | {v["f1"]} | {v["fps"]} | {v["ms"]} | {v["hit"]} | {v["fp"]} | {v["fn"]} |' + extra(v))
+    cell = lambda v: '' if not v else (f'{v["shake"]["mean"]} / {v["shake"]["sd"]} / {v["shake"]["worst"]}' if v.get('shake') else str(v.get('f1')))
+    L += ['', '| sequence | ' + ' | '.join(f'{m} F1' + (' mean / sd / worst' if sh else '') for m in c['models']) + ' |', '|---' * (len(c['models']) + 1) + '|']
     for s, mv in summary['by_sequence'].items():
-        L.append(f'| {s} | ' + ' | '.join(str(mv[m].get('f1')) if mv.get(m) else '' for m in c['models']) + ' |')
+        L.append(f'| {s} | ' + ' | '.join(cell(mv.get(m)) for m in c['models']) + ' |')
     return '\n'.join(L) + '\n'
 # ----------------------------------------------------------------------------------------------------------------------
 if __name__ == '__main__':

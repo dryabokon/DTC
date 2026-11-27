@@ -8,7 +8,7 @@ description: Run and read the DTC click-to-track (SOT) benchmark on the Raspberr
 **Where**: web UI tab **Benchmark** (configure, readiness + time estimate, Run, progress with time left, Cancel) and
 **Runs** (`runs/bench/NNNN/` on the Pi). Same from the laptop:
 ```
-dtc bench run --preset quick|standard|full [--models NANO,VIT] [--seqs campus,antiuav_val/<seq>] [--objects 3|0] [--min-size 8]
+dtc bench run --preset quick|standard|full [--models NANO,VIT] [--seqs campus,antiuav_val/<seq>] [--objects 3|0] [--min-size 8] [--shake|--no-shake]
 dtc bench list | pull [NNNN|all] | cancel        # pull copies the run (with clips) to runs/bench/NNNN on the laptop
 ```
 Live video holds while a benchmark runs (fair timings) and resumes by itself. Only one benchmark at a time.
@@ -20,6 +20,12 @@ Live video holds while a benchmark runs (fair timings) and resumes by itself. On
   **false positive** = a box not on the target; **miss** = the target without a box on it.
 - precision = hit / (hit + fp), recall = hit / (hit + miss), F1; fps = 1000 / median ms of one update on the Pi.
 - MOT ground truth (PETS, VisDrone) = one task per track ID; jumping to a neighbour counts as fp + miss.
+- **Shake** (checkbox "shake the click" / `--shake`; off by default, on in the preset `hits`): every object is run 12 times -
+  started +0 / +10 / +20 / +30 frames, click box 100 / 80 / 120 % - 12 x the time. The run adds F1 mean / sd / worst over
+  those clicks (one click's F1 is luck), a table "F1 by click" (by start frame, by box size) and 12 Gantt rows per object.
+  The clip shows the TYPICAL click (F1 the closest to the mean; marked in the Gantt, named in the clip's caption), not
+  the best or the worst. A shifted click is not tried (it changed nothing in `dtc shake`); `dtc shake` stays the full
+  32-click version for KIN experiments. A run without shake = the exact click = the column "exact click".
 
 **Reading a run**: models table (precision, recall, F1, fps), F1 by video, then per video two Gantt charts side by side
 (left recall: turquoise hit / red miss; right precision: green hit / orange false positive; white tick = the tracker

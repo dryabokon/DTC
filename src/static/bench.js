@@ -60,6 +60,8 @@
             });
             const fill = (sel, values) => { sel.innerHTML = ''; values.forEach(v => { const x = E('option', v); x.value = v; sel.appendChild(x); }); };
             const tr = $('b_tracks'); tr.innerHTML = ''; o.objects.forEach(v => { const x = E('option', v ? String(v) : 'all'); x.value = v; tr.appendChild(x); });
+            $('b_shake_hint').textContent = `${o.shake.offsets.length * o.shake.sizes.length} × the time`;
+            $('b_shake_what').textContent = `${o.shake.offsets.length} start frames (${o.shake.offsets.map(x => '+' + x).join(', ')}) × ${o.shake.sizes.length} box sizes (${o.shake.sizes.join(', ')} %)`;
             applyPreset('quick');
             $('b_preset').onchange = e => { if (e.target.value) applyPreset(e.target.value); };
             $('benchForm').addEventListener('change', e => { if (e.target.id !== 'b_preset') { $('b_preset').value = ''; } scheduleCheck(); });
@@ -75,13 +77,13 @@
         const p = opts.presets[k]; $('b_preset').value = k;
         $('b_models').querySelectorAll('input').forEach(i => i.checked = p.models.includes(i.value) && !i.disabled);
         $('b_seqs').querySelectorAll('input').forEach(i => i.checked = p.sequences === '*' || p.sequences.includes(i.value));
-        $('b_tracks').value = p.tracks; $('b_minsize').value = p.min_size;
+        $('b_tracks').value = p.tracks; $('b_minsize').value = p.min_size; $('b_shake').checked = !!p.shake;
         scheduleCheck();
     }
     function benchConfig() {
-        const picked = id => Array.from($(id).querySelectorAll('input:checked')).map(i => i.value);
+        const picked = id => Array.from($(id).querySelectorAll('input:checked')).map(i => i.value);      // #b_shake is outside both lists
         return {models: picked('b_models'), sequences: picked('b_seqs'), tracks: parseInt($('b_tracks').value || '0'),
-                min_size: parseInt($('b_minsize').value || '8')};
+                min_size: parseInt($('b_minsize').value || '8'), shake: $('b_shake').checked};
     }
     function scheduleCheck() { clearTimeout(checkTimer); $('b_estimate').textContent = 'checking ...'; checkTimer = setTimeout(runCheck, 350); }
     function runCheck() {
@@ -170,12 +172,19 @@
         recall: 'Of the frames where the target was there, the share where the tracker had its box on it.',
         f1: 'Harmonic mean of precision and recall.',
         fps: 'Frames per second the tracker manages on the Pi (1000 / median ms per update).',
+        mean: 'Shaken click: the mean F1 over the clicks (start frame × box size).',
+        sd: 'Shaken click: the spread (standard deviation) of F1 over the clicks. Small = the result does not depend on the click.',
+        worst: 'Shaken click: the lowest F1 of all the clicks.',
+        exact: 'F1 of the exact click alone (first frame, ground-truth box) - what a run without shake reports.',
     };
     const TL = {caught: '#30c8d8', missed: '#ff453a', onTarget: '#30d158', falseBox: '#ff9f0a'};   // lost = red, false box = orange
     function el(tag, cls, ...kids) { const e = E(tag, null, cls); kids.forEach(k => k !== null && k !== undefined && e.append(k instanceof Node ? k : document.createTextNode(String(k)))); return e; }
     function swatch(m) { const s = E('span', '■ ', 'sw'); s.style.color = color(m); return s; }
     function th(text, key) { const t = E('th', text); if (key) { t.title = HELP[key]; t.classList.add('helpable'); } return t; }
     const v3 = v => v === null || v === undefined ? '–' : v.toFixed(2);
+    const click = r => r.size === undefined ? '' : `+${r.offset} ${r.size}%`;           // the click of a shaken run's task
+    // the click the clip of a video shows (shaken run): [offset, size] of the model of the timeline
+    const shownOf = (res, seq) => { const x = ((res.by_sequence[seq] || {})[tlModel] || {}).shake; return x ? x.shown : null; };
     let tlModel = null;
     let f1Sort = null;      // F1 by video sorted by one model: {model, dir: 1 ascending | -1 descending}; null = the run's order
     function seqOrder(res, seqs) {
@@ -191,7 +200,8 @@
         const d = detail; if (!d || !d.config) return;
         const cfgAll = d.config, c = cfgAll.config, p = d.progress || {}, res = d.results;
         box.appendChild(el('div', 'titleline', E('h2', `Run ${d.id}`), E('span', (p.state || '?').toLowerCase(), 'hint')));
-        box.appendChild(E('div', `${cfgAll.created} · ${c.sequences.join(', ')} · ${cfgAll.runs.length} objects, ${cfgAll.frames} frames · ${fmtS(p.elapsed_s)}` +
+        const shaken = !!c.shake, nObj = cfgAll.objects || cfgAll.runs.length;
+        box.appendChild(E('div', `${cfgAll.created} · ${c.sequences.join(', ')} · ${nObj} objects` + (shaken ? `, shaken click: ${cfgAll.runs.length} tasks` : '') + `, ${cfgAll.frames} frames · ${fmtS(p.elapsed_s)}` +
                                  (res && res.complete === false ? ' · cancelled, partial' : ''), 'hint'));
         if (p.state === 'RUNNING') { box.appendChild(E('p', 'Still running — progress is on the Benchmark tab.', 'hint')); return; }
         if (!res) { box.appendChild(E('p', 'No results.', 'hint')); return; }
@@ -202,20 +212,25 @@
 
         // models: click a row to pick the model of the timeline
         const mt = E('table', null, 'grid clickable');
-        mt.append(el('tr', null, th('model'), th('precision', 'precision'), th('recall', 'recall'), th('F1', 'f1'), th('fps', 'fps'), th('ms / frame')));
+        const mh = el('tr', null, th('model'), th('precision', 'precision'), th('recall', 'recall'), th('F1', 'f1'));
+        if (shaken) mh.append(th('F1 mean', 'mean'), th('sd', 'sd'), th('worst', 'worst'), th('exact click', 'exact'));
+        mh.append(th('fps', 'fps'), th('ms / frame'));
+        mt.append(mh);
         models.forEach(m => {
-            const v = res.models[m];
+            const v = res.models[m], sh = v.shake || {};
             const tr = el('tr', m === tlModel ? 'on' : null, el('td', null, swatch(m), m), el('td', 'n', v3(v.precision)), el('td', 'n', v3(v.recall)),
-                          el('td', 'n', el('b', null, v3(v.f1))), el('td', 'n', v.fps), el('td', 'n', v.ms));
+                          el('td', 'n', el('b', null, v3(v.f1))));
+            if (shaken) tr.append(el('td', 'n', v3(sh.mean)), el('td', 'n', v3(sh.sd)), el('td', 'n', el('b', null, v3(sh.worst))), el('td', 'n', v3(sh.exact)));
+            tr.append(el('td', 'n', v.fps), el('td', 'n', v.ms));
             tr.onclick = () => { tlModel = m; renderRun(); };
             mt.append(tr);
         });
         box.appendChild(mt);
 
         const videoFrames = Object.fromEntries((cfgAll.per_sequence || []).map(s => [s.seq, s.frames_in_video]));
-        if (Object.keys(res.by_sequence).length > 1) {
+        if (Object.keys(res.by_sequence).length > 1 || shaken) {
             // per video and model: F1, and under it two strips over the video's frames - recall (hit / miss) over precision (hit / false box)
-            box.appendChild(E('h3', 'F1 by video'));
+            box.appendChild(E('h3', shaken ? 'F1 by video · mean, worst ± sd over the clicks' : 'F1 by video'));
             box.appendChild(legend());
             const st = E('table', null, 'grid clickable');
             // a click on a model's header: its F1 ascending -> descending -> the run's order; the player walks the same order
@@ -241,7 +256,9 @@
                     if (!(mv[m] && mv[m].tasks)) { tr.append(el('td', 'n', '–')); return; }
                     const cv = E('canvas');
                     cells.push({seq: s, model: m, cv});
-                    tr.append(el('td', 'n strips', el('div', 'f1cell', el('b', null, v3(mv[m].f1)), cv)));
+                    const sh = mv[m].shake;
+                    const more = sh ? Object.assign(E('span', `worst ${v3(sh.worst)} ±${v3(sh.sd)}`, 'hint sh'), {title: 'The lowest F1 of the clicks ± the spread; the strips: miss / false box on ANY click'}) : null;
+                    tr.append(el('td', 'n strips', el('div', 'f1cell', el('b', null, v3(sh ? sh.mean : mv[m].f1)), more, cv)));
                 });
                 st.append(tr);
             });
@@ -262,6 +279,8 @@
             });
         }
 
+        if (shaken) box.appendChild(shakeTable(res));
+
         // the player: ONE video at a time in a card - its clip, and its recall / precision Gantts (one row per object, sorted
         // by when it appears) for one model. No paused clips above and below to distract; ‹ › / ← → / a row of F1 by video
         // go to another one.
@@ -278,7 +297,7 @@
             if (!detail || detail.id !== runId) return;
             tl = tl || {};
             const vids = seqOrder(res, c.sequences).map(seq => {
-                const rows = Object.values(tasks).filter(t => t.meta.seq === seq && tl[t.meta.task]).sort((a, b) => a.meta.start - b.meta.start || a.meta.track - b.meta.track);
+                const rows = Object.values(tasks).filter(t => t.meta.seq === seq && tl[t.meta.task]).sort((a, b) => a.meta.start - b.meta.start || a.meta.track - b.meta.track || a.meta.task - b.meta.task);
                 if (!rows.length) return null;
                 const n = Math.max(videoFrames[seq] || 0, ...rows.map(t => t.meta.start + 1 + tl[t.meta.task].recall.length));
                 return {seq, rows, n};
@@ -287,6 +306,28 @@
             viewer = {id: runId, res, tl, vids};
             showVideo(curSeq, false);
         });
+    }
+
+    function shakeTable(res) {
+        // a shaken run, the model of the timeline: mean F1 by start frame and by click size, per video - where the spread comes from
+        const wrap = el('div');
+        const sample = Object.values(res.by_sequence).map(mv => (mv[tlModel] || {}).shake).find(Boolean);
+        if (!sample) return wrap;
+        const offs = Object.keys(sample.by_offset), sizes = Object.keys(sample.by_size);
+        wrap.append(el('h3', null, `F1 by click · ${tlModel}`));
+        const t = E('table', null, 'grid');
+        const h = el('tr', null, th('video')); offs.forEach(o => h.append(E('th', 'start +' + o))); sizes.forEach(s => h.append(E('th', 'box ' + s + ' %')));
+        t.append(h);
+        seqOrder(res, Object.keys(res.by_sequence)).forEach(s => {
+            const sh = ((res.by_sequence[s] || {})[tlModel] || {}).shake; if (!sh) return;
+            const lo = Math.min(...Object.values(sh.by_offset), ...Object.values(sh.by_size));
+            const tr = el('tr', null, E('td', s));
+            const cell = v => { const td = el('td', 'n', v3(v)); if (v !== undefined && v === lo && sh.sd >= 0.02) td.style.color = TL.missed; return td; };
+            offs.forEach(o => tr.append(cell(sh.by_offset[o]))); sizes.forEach(z => tr.append(cell(sh.by_size[z])));
+            t.append(tr);
+        });
+        wrap.append(el('div', 'hscroll', t), E('p', 'Mean F1 of the clicks with that start frame (over the box sizes) and with that box size (over the start frames). Red = the lowest of a video whose result depends on the click.', 'hint'));
+        return wrap;
     }
 
     function setSort(x) {
@@ -339,7 +380,15 @@
         pick.value = curSeq; pick.onchange = () => { showVideo(pick.value, true); pick.blur(); };
         return el('div', 'viewerHead', nav(i - 1, '‹', 'Previous video (←)'), pick, nav(i + 1, '›', 'Next video (→)'),
                   E('span', `${i + 1} of ${V.vids.length} · ${v.n} frames · ${tlModel}` + (f1(v.seq) === null ? '' : ` F1 ${v3(f1(v.seq))}`), 'hint'),
+                  shownClip(V.res, v.seq),
                   E('span', '← → other videos', 'hint keys'));
+    }
+    function shownClip(res, seq) {
+        // a shaken run: which of the clicks the clip shows (the typical one; all of them are rows of the Gantt)
+        const sh = ((res.by_sequence[seq] || {})[tlModel] || {}).shake; if (!sh) return null;
+        const s = E('span', `clip: click +${sh.shown[0]} ${sh.shown[1]}% · F1 ${v3(sh.shown_f1)} ▶`, 'hint');
+        s.title = `The typical click: its F1 is the closest to the mean (${v3(sh.mean)}) of the ${sh.clicks} clicks. Its row is marked ▶ in the Gantt.`;
+        return s;
     }
     function refreshViewerHead() {
         const card = $('r_viewer'), h = card && card.querySelector('.viewerHead'); if (!h) return;
@@ -454,8 +503,10 @@
         }
         rows.forEach((t, i) => {
             const y = top + i * rowH, s = tl[t.meta.task][key], r = t.m[tlModel], start = t.meta.start + 1;
+            const sw = t.meta.size === undefined || !viewer ? null : shownOf(viewer.res, t.meta.seq), mark = sw && sw[0] === t.meta.offset && sw[1] === t.meta.size;
             if (labels) {
-                g.fillStyle = muted; g.fillText(`object ${t.meta.track}`, 4, y + bar - 1);
+                g.fillStyle = mark ? text : muted;
+                g.fillText(t.meta.size === undefined ? `object ${t.meta.track}` : `${mark ? '▶' : ''}${rows.some(q => q.meta.track !== t.meta.track) ? t.meta.track + ' ' : ''}${click(t.meta)}`, 4, y + bar - 1);
                 g.fillStyle = text; g.fillText(r && r.f1 !== null ? `F1 ${r.f1.toFixed(2)}` : '', 82, y + bar - 1);
             }
             g.fillStyle = field; g.fillRect(X(start), y, Math.max(1, X(start + s.length) - X(start)), bar);   // the object's lifetime

@@ -2,6 +2,8 @@
     left   recall     the true boxes of the benchmarked objects: hit (caught) / miss
     right  precision  the tracker's boxes: hit (on the target) / false positive
 Frames come from frames.csv (boxes in the benchmark's frame size); the whole video is rendered so it lines up with the Gantt.
+A shaken run (utils_bench) shows ONE click per video and model - the typical one (F1 the closest to the mean, named in the
+caption): 12 boxes of one object on a frame cannot be read, and the best or the worst click would not match the number.
 Usage: python bench_render.py <run folder>   (re-makes the clips of a run; bench_worker.py calls render() at the end of a run)
 """
 import os
@@ -34,7 +36,7 @@ class Encoder:
     def close(self):
         self.p.stdin.close(); self.p.wait()
 # ----------------------------------------------------------------------------------------------------------------------
-def load_boxes(run_dir, tasks):
+def load_boxes(run_dir, tasks, shown=None):
     """{seq: {model: {abs_frame: [(track, gt or None, box or None, hit)]}}} from frames.csv (benchmark frame pixels)."""
     out = {}
     with open(os.path.join(run_dir, 'frames.csv')) as f:
@@ -45,6 +47,8 @@ def load_boxes(run_dir, tasks):
             p = line.rstrip('\n').split(',')
             t, m, rel = int(p[0]), p[1], int(p[2])
             task = tasks[t]
+            if 'size' in task and [task['offset'], task['size']] != ((shown or {}).get(task['seq'], {}).get(m) or [0, 100]):
+                continue
             num = lambda vs: [float(v) for v in vs] if vs[0] != '' else None
             gt, box = num(p[11:15]), num(p[7:11])
             out.setdefault(task['seq'], {}).setdefault(m, {}).setdefault(task['start'] + rel, []).append((task['track'], gt, box, p[5] == '1'))
@@ -68,11 +72,14 @@ def label(img, text, x, y, bg, scale=0.42):
     cv2.rectangle(img, (x, y0), (x + tw + 6, y0 + th + base + 3), bg, -1)
     cv2.putText(img, text, (x + 3, y0 + th + 1), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), 1, cv2.LINE_AA)
 # ----------------------------------------------------------------------------------------------------------------------
-def render(run_dir, progress=None):
-    """Writes the clips into <run>/video/; returns {seq: {model: file}}. progress(frames_done)."""
+def render(run_dir, progress=None, shown=None):
+    """Writes the clips into <run>/video/; returns {seq: {model: file}}. progress(frames_done). shown = {seq: {model: [offset,
+    size]}}, the click to show of a shaken run (taken from results.json when not given)."""
     cfg_all = B.read_json(os.path.join(run_dir, 'config.json'))
     c, tasks = cfg_all['config'], cfg_all['runs']
-    data = load_boxes(run_dir, tasks)
+    if shown is None:
+        shown = B.shown_clicks((B.read_json(os.path.join(run_dir, 'results.json')) or {}).get('by_sequence'))
+    data = load_boxes(run_dir, tasks, shown)
     if not data:
         return {}
     seqs = {s['id']: s for s in B.sequences()}
@@ -99,7 +106,8 @@ def render(run_dir, progress=None):
                 for kind in ('recall', 'precision'):
                     img = base.copy()
                     draw(img, frames.get(f, []), kind, w / (W * k))
-                    cv2.putText(img, f'{kind}   {m}   frame {f}', (8, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                    ck = shown.get(seq, {}).get(m)
+                    cv2.putText(img, f'{kind}   {m}   frame {f}' + (f'   click +{ck[0]} {ck[1]}%' if ck else ''), (8, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
                     halves.append(img)
                 enc[m].write(cv2.hconcat([halves[0], np.full((h, gap, 3), 20, np.uint8), halves[1]]))
             f += 1

@@ -73,6 +73,18 @@ class TestTargets(unittest.TestCase):
         runs = B.select_runs(self.seq, self.cfg(tracks=1), (640, 480, 200))
         self.assertEqual([(r['track'], r['start'], r['frames']) for r in runs], [(2, 0, 199)])
 
+    def test_shake_is_twelve_clicks_per_object_the_exact_one_first(self):
+        runs = B.select_runs(self.seq, self.cfg(tracks=1, shake=True), (640, 480, 200))
+        self.assertEqual(len(runs), len(B.SHAKE_OFFSETS) * len(B.SHAKE_SIZES))
+        self.assertEqual([(r['offset'], r['size'], r['start'], r['frames']) for r in runs[:4]], [(0, 100, 0, 199), (0, 80, 0, 199), (0, 120, 0, 199), (10, 100, 10, 189)])
+        self.assertEqual(sum(map(B.is_exact, runs)), 1)
+        self.assertTrue(all(B.is_exact(r) for r in B.select_runs(self.seq, self.cfg(tracks=5), (640, 480, 200))))
+
+    def test_click_box_keeps_the_centre(self):
+        self.assertEqual(B.click_box([100.2, 100.4, 139.6, 140.2]), [100, 100, 140, 140])
+        self.assertEqual(B.click_box([100, 100, 140, 140], 80), [104, 104, 136, 136])
+        self.assertEqual(B.click_box([100, 100, 140, 140], 120), [96, 96, 144, 144])
+
 
 class TestMetrics(unittest.TestCase):
     def test_frame_states(self):
@@ -90,6 +102,17 @@ class TestMetrics(unittest.TestCase):
         r = BW.prf(8, 2, 8)
         self.assertEqual((r['precision'], r['recall']), (0.8, 0.5))
         self.assertAlmostEqual(r['f1'], 2 * 0.8 * 0.5 / 1.3, places=3)
+
+    def test_shake_stats_mean_spread_worst_and_the_typical_click(self):
+        row = lambda off, size, hit, fn: {'offset': off, 'size': size, 'hit': hit, 'fp': 0, 'fn': fn, 'ms': 1.0, 'model': 'X', 'seq': 's'}
+        rows = [row(0, 100, 10, 0), row(0, 80, 5, 5), row(10, 100, 8, 2), row(10, 80, 0, 10)]
+        s = BW._agg(rows)['shake']
+        self.assertEqual((s['clicks'], s['worst'], s['exact']), (4, 0.0, 1.0))
+        self.assertAlmostEqual(s['mean'], (1.0 + 0.667 + 0.889 + 0.0) / 4, places=3)
+        self.assertEqual(s['shown'], [0, 80])                                    # F1 0.667 is the closest to the mean 0.639
+        self.assertEqual(s['by_offset'], {'0': 0.834, '10': 0.445})
+        self.assertNotIn('shake', BW._agg([{k: v for k, v in r.items() if k not in ('offset', 'size')} for r in rows]))
+        self.assertEqual(B.shown_clicks({'s': {'X': BW._agg(rows)}, 't': {'X': {}}}), {'s': {'X': [0, 80]}})
 
     def test_iou(self):
         self.assertAlmostEqual(BW.iou([0, 0, 10, 10], [0, 0, 10, 10]), 1.0)

@@ -1,9 +1,10 @@
 """dtc bench: the click-to-track benchmark (src/utils_bench.py, src/bench_worker.py) on the Pi from the laptop.
 
     dtc bench run [--preset quick|standard|full] [--models NANO,VIT] [--seqs campus,drone_ir] [--objects 3 (0 = all)]
-                  [--min-size 8]
+                  [--min-size 8] [--shake | --no-shake]
         starts it on the Pi (the same worker as the web UI's Benchmark tab), shows progress, copies the run to runs/bench/NNNN
         Ctrl+C cancels it on the Pi (partial results are kept)
+        --shake: every object from 4 start frames x 3 click sizes (12 x the time): F1 mean / sd / worst; the preset decides if not given
     dtc bench list                  the Pi's benchmark runs
     dtc bench pull [NNNN|all]       copy run(s) from the Pi to runs/bench/
     dtc bench cancel                cancel the running benchmark
@@ -37,7 +38,7 @@ def _fmt(s):
 # ----------------------------------------------------------------------------------------------------------------------
 def run(a):
     cfg = {k: v for k, v in {'preset': a.preset, 'models': a.models, 'sequences': a.seqs, 'tracks': a.objects,
-                             'min_size': a.min_size}.items() if v is not None}
+                             'min_size': a.min_size, 'shake': a.shake}.items() if v is not None}
     pi = _target(a)
     where = 'on the Pi' if pi.name == 'pi' else 'on this PC'
     rc, out, err = _py(pi, 'import sys, json, utils_bench as B\n'
@@ -123,5 +124,7 @@ def add_parser(sub):
     s.add_argument('action', choices=['run', 'list', 'pull', 'cancel']); s.add_argument('id', nargs='?')
     s.add_argument('--preset', default='quick'); s.add_argument('--models'); s.add_argument('--seqs')
     s.add_argument('--objects', type=int, help='objects per video, smallest first (0 = all)'); s.add_argument('--min-size', type=int)
+    s.add_argument('--shake', dest='shake', action='store_true', default=None, help='4 start frames x 3 click sizes per object: F1 mean / sd / worst')
+    s.add_argument('--no-shake', dest='shake', action='store_false')
     s.add_argument('--local', action='store_true', help='on this x86 PC instead of the Pi')
     return s

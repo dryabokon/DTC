@@ -7,6 +7,11 @@ Method (written into every report):
   one task; the tracker is compared only with THAT track ID's box (jumping to a neighbour = lost).
   Frames where the chosen target has no annotation are not scored.
   Frames wider than max_width are downscaled like the app's grabber does (boxes scaled with them).
+  shake (off by default): every object is run SHAKE_OFFSETS x SHAKE_SIZES times - started 0 / 10 / 20 / 30 frames later, with
+  the ground-truth box at 100 / 80 / 120 % of its size - and the report adds the mean, the spread and the WORST F1 over
+  those clicks: one click's number is luck (KIN1 on small_02: 0.45 .. 0.85 depending on the start frame). A shifted box is
+  not tried: it changed nothing (dtc shake, 7 KIN versions x 3 videos). The clip of a video shows its TYPICAL click - the
+  one whose F1 is the closest to the mean - so the picture matches the number.
 
 The executor is bench_worker.py (a separate process: the web UI and the CLI only start it, read progress.json and cancel).
 Run folder runs/bench/NNNN/ (on x86: runs/bench_x86/NNNN/, apart from the Pi runs `dtc bench pull` copies into runs/bench/):  config.json  progress.json  results.json  frames.csv  report.md  log.txt
@@ -38,7 +43,9 @@ CLIP_MS = 4.0                                   # per video frame and clip half:
 # ----------------------------------------------------------------------------------------------------------------------
 # tracks = objects per video, the smallest first (0 = all of them); max_frames = 0: to the end of the track (tests only cap it)
 DEFAULTS = {'models': ['NANO', 'VIT'], 'sequences': ['campus', 'drone_ir'], 'tracks': 3, 'max_frames': 0,
-            'min_frames': 50, 'min_size': 8, 'max_width': 1280}
+            'min_frames': 50, 'min_size': 8, 'max_width': 1280, 'shake': False}
+SHAKE_OFFSETS = (0, 10, 20, 30)                 # start frames after the object's first full view
+SHAKE_SIZES = (100, 80, 120)                    # click box, % of the ground-truth box (same centre)
 PRESETS = {
     'quick':    {'label': 'Quick - NANO, VIT on campus + drone_ir, 3 objects per video', **DEFAULTS},
     'standard': {'label': 'Standard - NANO, VIT, SIAMBAN on every video, 5 objects per video',
@@ -46,8 +53,8 @@ PRESETS = {
     'full':     {'label': 'Full - every model (SIAMFC is slow), every video, 10 objects per video',
                  **DEFAULTS, 'models': ['NANO', 'VIT', 'SIAMBAN', 'SIAMFC'], 'sequences': '*', 'tracks': 10},
     # the operator's own strike videos (videos/full_truncated, ground truth = one target each); 'launch_1' is not in the store
-    'hits':     {'label': 'Hits - NANO, VIT, SIAMBAN on the 17 operator videos (videos/full_truncated), one target each',
-                 **DEFAULTS, 'models': ['NANO', 'VIT', 'SIAMBAN'], 'sequences': ['full_truncated/1_2025_12_17_12_50_помилка_оператора', 'full_truncated/10_2026_01_12__18_36_УРАЖЕНО_19сек', 'full_truncated/12_2025_12_31_00_28_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/12_2026-08-27_Уражено', 'full_truncated/13_2025_12_31_00_29_Уражено_10сек', 'full_truncated/13_2026-09-02_Уражено', 'full_truncated/14_2025_12_31_00_31_Уражено_13сек', 'full_truncated/14_2026_03_20_01_51_помилка_оператора_наведення', 'full_truncated/20_2026_01_12_01_09_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/22_2026_01_12_01_11_54_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/29.10.26_11-58-02', 'full_truncated/50_2026_03_24_13_23_Ураження_12сек', 'full_truncated/113(933)_2026-08-12_3й_Пуск_ПРОМАХ_ПЛАТФОРМА 5 метрів', 'full_truncated/115(912)_2026-08-13_3й_Пуск_УРАЖЕННЯ', 'full_truncated/0000167_2026.01.20_11-58-20', 'full_truncated/launch_2', 'full_truncated/launch_8']},
+    'hits':     {'label': 'Hits - NANO, VIT, SIAMBAN on the 17 operator videos (videos/full_truncated), one target each, shaken click',
+                 **DEFAULTS, 'shake': True, 'models': ['NANO', 'VIT', 'SIAMBAN'], 'sequences': ['full_truncated/1_2025_12_17_12_50_помилка_оператора', 'full_truncated/10_2026_01_12__18_36_УРАЖЕНО_19сек', 'full_truncated/12_2025_12_31_00_28_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/12_2026-08-27_Уражено', 'full_truncated/13_2025_12_31_00_29_Уражено_10сек', 'full_truncated/13_2026-09-02_Уражено', 'full_truncated/14_2025_12_31_00_31_Уражено_13сек', 'full_truncated/14_2026_03_20_01_51_помилка_оператора_наведення', 'full_truncated/20_2026_01_12_01_09_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/22_2026_01_12_01_11_54_НЕ_ПРАЦЮЄ_НДЦ', 'full_truncated/29.10.26_11-58-02', 'full_truncated/50_2026_03_24_13_23_Ураження_12сек', 'full_truncated/113(933)_2026-08-12_3й_Пуск_ПРОМАХ_ПЛАТФОРМА 5 метрів', 'full_truncated/115(912)_2026-08-13_3й_Пуск_УРАЖЕННЯ', 'full_truncated/0000167_2026.01.20_11-58-20', 'full_truncated/launch_2', 'full_truncated/launch_8']},
 }
 OBJECTS = (3, 5, 10, 20, 0)                     # the choices offered in the UI (0 = all)
 # ----------------------------------------------------------------------------------------------------------------------
@@ -107,7 +114,8 @@ def load_tracks(seq):
 def select_runs(seq, cfg, size=None):
     """The single-object tasks of one sequence, the smallest objects first: [{seq, track, start, end, frames, median_side}]
     (frame indices 0-based, end exclusive). An object qualifies when it is fully inside the frame, at least min_size px, for
-    min_frames frames; its task starts on the first such frame and runs to the end of its track."""
+    min_frames frames; its task starts on the first such frame and runs to the end of its track.
+    cfg['shake']: one task per start offset and click size instead (+ 'offset', 'size'); the exact click comes first."""
     W, H, n = size or video_info(seq['video'])
     tracks = load_tracks(seq)
     cand = []
@@ -118,17 +126,38 @@ def select_runs(seq, cfg, size=None):
             continue
         last = max(fb)
         side = float(np.median([np.sqrt((b[2] - b[0]) * (b[3] - b[1])) for b in fb.values()]))
-        cand.append((side, tid, ok[0], last))
-    cand.sort()
+        cand.append((side, tid, ok, last))
+    cand.sort(key=lambda x: x[:2])
     if cfg['tracks']:
         cand = cand[:cfg['tracks']]
     runs = []
-    for side, tid, s, last in cand:
-        end = min(last + 1, n if n > 0 else 10 ** 9, s + 1 + cfg['max_frames'] if cfg['max_frames'] else 10 ** 9)
-        if end - s - 1 >= 10:
-            runs.append({'seq': seq['id'], 'track': int(tid), 'start': int(s), 'end': int(end), 'frames': int(end - s - 1),
-                         'median_side': round(side, 1)})
+    for side, tid, ok, last in cand:
+        for off in (SHAKE_OFFSETS if cfg.get('shake') else (None,)):
+            s = next((f for f in ok if f >= ok[0] + (off or 0)), None)     # the first good frame at or after the offset
+            if s is None:
+                continue
+            end = min(last + 1, n if n > 0 else 10 ** 9, s + 1 + cfg['max_frames'] if cfg['max_frames'] else 10 ** 9)
+            if end - s - 1 < 10:
+                continue
+            for size in (SHAKE_SIZES if cfg.get('shake') else (None,)):
+                runs.append({'seq': seq['id'], 'track': int(tid), 'start': int(s), 'end': int(end), 'frames': int(end - s - 1),
+                             'median_side': round(side, 1), **({} if off is None else {'offset': off, 'size': size})})
     return runs
+# ----------------------------------------------------------------------------------------------------------------------
+def click_box(box, size=None):
+    """The box a task starts from: the ground-truth box, resized to size % around its centre (shake), in whole pixels."""
+    k = (size or 100) / 100.0
+    cx, cy, w, h = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, (box[2] - box[0]) * k, (box[3] - box[1]) * k
+    return [int(round(cx - w / 2)), int(round(cy - h / 2)), int(round(cx + w / 2)), int(round(cy + h / 2))]
+# ----------------------------------------------------------------------------------------------------------------------
+def is_exact(task):
+    """The task of the exact click (every task of a run without shake)."""
+    return not task.get('offset') and task.get('size', 100) == 100
+# ----------------------------------------------------------------------------------------------------------------------
+def shown_clicks(by_sequence):
+    """{seq: {model: [offset, size]}}: the click a shaken run's clip shows (results.json 'by_sequence'); {} without shake."""
+    out = {s: {m: v['shake']['shown'] for m, v in mv.items() if v and v.get('shake')} for s, mv in (by_sequence or {}).items()}
+    return {s: v for s, v in out.items() if v}
 # ----------------------------------------------------------------------------------------------------------------------
 def normalize(cfg):
     """Fill defaults, validate, expand sequences '*'. Raises ValueError with a readable message."""
@@ -153,6 +182,7 @@ def normalize(cfg):
         c[k] = int(c[k])
         if not lo <= c[k] <= hi:
             raise ValueError(f'{k} must be in [{lo}, {hi}]')
+    c['shake'] = c['shake'] in (True, 1, '1', 'true', 'True', 'on')
     c.pop('loss_rules', None)                       # always on now: the benchmark runs the tracker as the app does
     c['models'], c['sequences'] = models, seqs
     c.pop('label', None)
@@ -171,7 +201,7 @@ def plan(cfg):
         per_seq.append({'seq': sid, 'size': [W, H], 'frames_in_video': n, 'runs': len(r), 'frames': sum(x['frames'] for x in r)})
     frames = sum(r['frames'] for r in runs)
     est = estimate_s(c, frames, sum(s['frames_in_video'] for s in per_seq if s['runs']))
-    return {'config': c, 'runs': runs, 'frames': frames, 'updates': frames * len(c['models']),
+    return {'config': c, 'runs': runs, 'frames': frames, 'updates': frames * len(c['models']), 'objects': sum(map(is_exact, runs)),
             'estimate_s': round(est), 'per_sequence': per_seq}
 # ----------------------------------------------------------------------------------------------------------------------
 def model_ms(c, m):
@@ -228,6 +258,8 @@ def readiness(cfg):
     cur = current()
     if cur:
         add('running', 'fail', f'benchmark {cur["id"]} is running')
+    if c['shake']:
+        add('shake', 'ok', f'{p["objects"]} object(s) x up to {len(SHAKE_OFFSETS)} start frames x {len(SHAKE_SIZES)} click sizes = {len(p["runs"])} tasks')
     add('estimate', 'ok', f'{len(p["runs"])} tasks, {p["frames"]} frames x {len(c["models"])} model(s): about {fmt_s(p["estimate_s"])}')
     return checks, p
 # ----------------------------------------------------------------------------------------------------------------------
@@ -350,7 +382,7 @@ def runs_summary():
         r = read_json(os.path.join(d, 'results.json'), {})
         cfg = c.get('config', {})
         out.append({'id': rid, 'created': c.get('created'), 'state': p.get('state'), 'commit': c.get('commit'),
-                    'models': cfg.get('models'), 'sequences': cfg.get('sequences'), 'tasks': len(c.get('runs', [])),
+                    'models': cfg.get('models'), 'sequences': cfg.get('sequences'), 'tasks': len(c.get('runs', [])), 'shake': bool(cfg.get('shake')),
                     'frames': c.get('frames'), 'elapsed_s': p.get('elapsed_s'),
                     'headline': {m: {k: v.get(k) for k in ('f1', 'fps')} for m, v in (r.get('models') or {}).items()}})
     return out
@@ -416,5 +448,5 @@ def options():
             'models': [{'name': m, 'label': v['label'], 'pi_ms': v['pi_ms'], 'ok': all(os.path.isfile(f) for f in T.weights(v['base']))}
                        for m, v in bench_models().items()],
             'sequences': [{'id': s['id'], 'label': s['label'], 'kind': s['kind']} for s in sequences()],
-            'objects': OBJECTS, 'defaults': DEFAULTS}
+            'objects': OBJECTS, 'defaults': DEFAULTS, 'shake': {'offsets': SHAKE_OFFSETS, 'sizes': SHAKE_SIZES}}
 # ----------------------------------------------------------------------------------------------------------------------
