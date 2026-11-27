@@ -57,14 +57,27 @@ is not higher, and the mean is higher on most videos.
   weaker than 0.6 x the target, (c) 24 frames after a pick instead of 48 (switching probation unchanged), gives a profile
   before frame 208 on every start, so on small_02 the worst F1 rises above 0.349 and the sd falls below 0.190, while
   small_01 / small_03 stay within the rule.
-- Version: `KIN3` = KIN1 + those three learning conditions (hand rules, no selector).
+- Version: `KIN3` = KIN1 + those three learning conditions (hand rules, no selector). Commit b83220d. Profile now ready
+  before frame 208 on all 4 exact-click starts (118-183).
+- Shake runs/shake/0003 (KIN1 + KIN3 together, laptop; the random click now seeded by crc32, commit 3c693bb):
 
-## Next (not run yet)
+| video | KIN1 mean / sd / worst | KIN3 mean / sd / worst | KIN1 by start +0/10/20/30 | KIN3 by start |
+|---|---|---|---|---|
+| small_01 | 0.811 / 0.027 / 0.767 | 0.807 / 0.027 / 0.741 | 0.82 / 0.79 / 0.81 / 0.83 | 0.81 / 0.80 / 0.80 / 0.82 |
+| small_02 | 0.648 / 0.199 / 0.349 | 0.677 / 0.156 / 0.412 | 0.81 / 0.49 / 0.85 / 0.45 | 0.72 / 0.47 / 0.73 / 0.80 |
+| small_03 | 0.931 / 0.016 / 0.887 | 0.934 / 0.024 / 0.849 | 0.92 / 0.93 / 0.94 / 0.94 | 0.93 / 0.94 / 0.94 / 0.93 |
 
-- E4: abstain rule - the true candidate missing for one frame must not let its rival win the margin (start +30, frame 392).
+- Decision: NOT accepted (worst lower by 0.026 on small_01 and 0.038 on small_03, sd higher on small_03). small_02 improved
+  (mean +0.03, worst +0.06, sd -0.04, start +30 0.45 -> 0.80) but start +10 stays ~0.47 and +0/+20 dropped: a ready
+  profile is not enough - after the gap the look-alike moves like the target. KIN3 small_02 by click: size 80 % 0.50,
+  120 % 0.77, every shifted click = exact (position is absorbed by the blob, the box size is not) -> E5 below.
 
-- E3: box size from the measured blob, not from the click (the click size sets the search radius; 80 % clicks were best on
-  all three videos for KIN2).
-- E4: selector trained also on short references (4-24 points): the first seconds after a click.
-- E5: anchor reference = the target at the click, besides the last 2 s (a wrong pick must not repaint the profile).
-- E6: keep 2-3 hypotheses in the first seconds when look-alikes are near (delayed commitment).
+## Next (not run yet; numbers are given when a version is made)
+
+- Diagnose KIN3 small_02 start +10 (0.47 with a ready profile): what makes the look-alike win after the gap.
+- Abstain rule: the true candidate missing for one frame must not let its rival win the margin (KIN1 start +30, frame 392).
+- Box size and search radius from the measured blob, not from the click (KIN3 small_02: size 80 % 0.50 vs 120 % 0.77; 80 %
+  clicks were best on all three videos for KIN2).
+- KIN2 selector trained also on short references (4-24 points): the first seconds after a click.
+- Anchor reference = the target at the click, besides the last 2 s (a wrong pick must not repaint the profile).
+- Keep 2-3 hypotheses in the first seconds when look-alikes are near (delayed commitment).
