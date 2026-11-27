@@ -31,6 +31,21 @@ class TestSettings(unittest.TestCase):
         self.assertNotIn('NCCS', utils_tracker_sot.SOT_MODELS)
 
 
+class TestVideoPath(unittest.TestCase):
+    def test_clips_of_models_with_digits_are_served(self):
+        # 2026-11-27: run 0021 (KIN6 / KIN8) showed no video - the clip name check allowed only letters in the model name
+        old, B.RUNS_DIR = B.RUNS_DIR, tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(B.RUNS_DIR, '0001', 'video'))
+            for n in ('a_b__KIN6.mp4', 'a_b__NANO.mp4'):
+                open(os.path.join(B.RUNS_DIR, '0001', 'video', n), 'wb').close()
+                self.assertTrue(B.video_path('0001', n), n)
+            for n in ('../x__KIN6.mp4', 'a_b__6.mp4', 'a_b__KIN6.txt'):
+                self.assertIsNone(B.video_path('0001', n), n)
+        finally:
+            shutil.rmtree(B.RUNS_DIR, ignore_errors=True); B.RUNS_DIR = old
+
+
 class TestTargets(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()

@@ -402,7 +402,7 @@ def task_series(run_id, task):
 # ----------------------------------------------------------------------------------------------------------------------
 def video_path(run_id, name):
     """Absolute path of a clip of a run (only files of <run>/video/ with a clip name), else None."""
-    if not re.fullmatch(r'\d{4}', run_id or '') or not re.fullmatch(r'[A-Za-z0-9_.-]+__[A-Z]+\.mp4', name or ''):
+    if not re.fullmatch(r'\d{4}', run_id or '') or not re.fullmatch(r'[A-Za-z0-9_.-]+__[A-Z][A-Z0-9]*\.mp4', name or ''):
         return None
     p = os.path.join(RUNS_DIR, run_id, 'video', name)
     return p if os.path.isfile(p) else None
