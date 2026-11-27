@@ -105,7 +105,21 @@ is not higher, and the mean is higher on most videos.
 - Hypothesis: adding (log brightness ratio / 0.35)^2 + (log blob-size ratio / 0.35)^2 vs the target to KIN1's profile
   distance raises the mean on most dev videos with worst / sd within the rule (small_02 worst above 0.349).
 - Version: `KIN5` = KIN1 + `look` (reference: brightness amp_ref as before, blob diameter measured at the click, both
-  updated while the profile learns). Baseline = KIN1 in runs/shake/0003 (not re-run).
+  updated while the profile learns). Baseline = KIN1 in runs/shake/0003 (not re-run). Commit 3ce9bd6.
+- Shake runs/shake/0007 (KIN5 only; same clicks as 0003):
+
+| video | KIN1 mean / sd / worst | KIN5 mean / sd / worst | KIN1 by start +0/10/20/30 | KIN5 by start |
+|---|---|---|---|---|
+| small_01 | 0.811 / 0.027 / 0.767 | 0.843 / 0.023 / 0.786 | 0.82 / 0.79 / 0.81 / 0.83 | 0.86 / 0.85 / 0.81 / 0.84 |
+| small_02 | 0.648 / 0.199 / 0.349 | 0.685 / 0.190 / 0.408 | 0.81 / 0.49 / 0.84 / 0.45 | 0.83 / 0.51 / 0.87 / 0.54 |
+| small_03 | 0.931 / 0.016 / 0.887 | 0.788 / 0.031 / 0.658 | 0.92 / 0.93 / 0.94 / 0.94 | 0.79 / 0.79 / 0.79 / 0.78 |
+
+- Decision: NOT accepted (small_03 worst -0.229, sd up). small_01 and small_02 better on mean, sd and worst. The small_03
+  loss is the same at every start (0.79): systematic, not luck - likely the launch target changes brightness / size as it
+  flies away, and a fixed-tolerance look term penalises the target itself (to check before a KIN6).
+- Side check (2026-11-27): a classifier trained on small_02 alone, tested on small_01 / small_03: top-1 0.64 / 0.69 vs
+  0.57 / 0.75 when trained on 23 other videos; 14-16 decision moments per video (+-0.12): with three characteristic
+  videos the choice cannot be learnt from data - they are the exam, not the training set.
 
 ## Next (not run yet; numbers are given when a version is made)
 
