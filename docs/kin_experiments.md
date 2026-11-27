@@ -81,7 +81,21 @@ is not higher, and the mean is higher on most videos.
 - Hypothesis: radius scale S = clip(2.5 x blob diameter at the click, 12, 24) px, the same for every click size, removes the
   dependence on the click size: the size-80 % / 120 % columns equal the exact one, sd falls on every dev video, worst on
   small_02 rises above 0.349 and on small_03 stays >= 0.867 (rule).
-- Version: `KIN4` = KIN1 + `size_from_blob` (KIN3 not accepted, so the base is KIN1). Baseline = KIN1 in runs/shake/0003 (not re-run).
+- Version: `KIN4` = KIN1 + `size_from_blob` (KIN3 not accepted, so the base is KIN1). Baseline = KIN1 in runs/shake/0003 (not re-run). Commit 473cc26.
+  S measured: small_01 12.0-12.9, small_02 19.3-20.5, small_03 12.0-13.5 px (exact clicks: 12, 10, 14).
+- Shake runs/shake/0005 (KIN4 only; same clicks as 0003):
+
+| video | KIN1 mean / sd / worst | KIN4 mean / sd / worst | KIN1 by start +0/10/20/30 | KIN4 by start |
+|---|---|---|---|---|
+| small_01 | 0.811 / 0.027 / 0.767 | 0.824 / 0.045 / 0.767 | 0.82 / 0.79 / 0.81 / 0.83 | 0.82 / 0.77 / 0.82 / 0.89 |
+| small_02 | 0.648 / 0.199 / 0.349 | 0.611 / 0.122 / 0.431 | 0.81 / 0.49 / 0.85 / 0.45 | 0.75 / 0.43 / 0.57 / 0.69 |
+| small_03 | 0.931 / 0.016 / 0.887 | 0.886 / 0.009 / 0.877 | 0.92 / 0.93 / 0.94 / 0.94 | 0.88 / 0.90 / 0.88 / 0.89 |
+
+- Decision: NOT accepted (sd higher on small_01; mean lower on small_02 and small_03). What worked: KIN4 is fully
+  click-invariant (all 8 click columns equal on every video) - the remaining spread is the start frame alone. What did not:
+  the level of S. small_03 got S 12-13 < its click 14 (like the 80 % clicks of KIN1, 0.899) and lost 0.045; small_02 got
+  S ~20 (2 x its click) and lost the +20 start. The scale 2.5 x diameter is wrong for both: the radius should not follow
+  the blob diameter this way. Possible next: S fixed in px, or S from the click but clipped to a floor.
 
 ## Next (not run yet; numbers are given when a version is made)
 
