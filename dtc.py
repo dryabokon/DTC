@@ -43,6 +43,8 @@ and the tests. Two targets, one interface: "pi" (harness/pi_app.py, over SSH) an
   dtc bench run [--preset quick|standard|full] [--models NANO,VIT] [--seqs campus,drone_ir] [--objects N]
                                    click-to-track benchmark on the Pi (as the web UI's Benchmark tab) -> runs/bench/NNNN
   dtc bench list | pull [NNNN|all] | cancel      (run / list / cancel --local: on this PC, results already in runs/bench/)
+  dtc shake [--models KIN1,KIN2] [--seqs small/] [--smoke]   shake benchmark on this PC: starts +0/10/20/30 frames x shifted /
+                                   resized clicks; worst case and spread -> runs/shake/NNNN/index.html   (dtc shake list)
   dtc runs [suite]                 latest runs and their verdicts
   dtc report [suite] [NNNN]        print a run's report (default: the latest run)
 """
@@ -362,13 +364,15 @@ def main():
     s.add_argument('--local', action='store_true', help='on this x86 PC instead of the Pi -> runs/<suite>_x86/')
     from harness import bench as bench_cli
     bench_cli.add_parser(sub)
+    from harness import shake as shake_cli
+    shake_cli.add_parser(sub)
     s = sub.add_parser('runs'); s.add_argument('suite', nargs='?'); s.add_argument('-n', type=int, default=5)
     s = sub.add_parser('report'); s.add_argument('suite', nargs='?'); s.add_argument('number', nargs='?')
     a, extra = p.parse_known_args()
     if a.cmd is None:
         print(__doc__); return 0
     return {'pi': cmd_pi, 'local': cmd_local, 'sim': cmd_sim, 'unreal': cmd_unreal, 'up': cmd_up, 'down': cmd_down, 'clips': cmd_clips, 'data': cmd_data, 'test': cmd_test, 'runs': cmd_runs, 'report': cmd_report,
-            'bench': lambda a, extra: bench_cli.main(a)}[a.cmd](a, extra)
+            'bench': lambda a, extra: bench_cli.main(a), 'shake': lambda a, extra: shake_cli.main(a)}[a.cmd](a, extra)
 # ----------------------------------------------------------------------------------------------------------------------
 if __name__ == '__main__':
     sys.exit(main())

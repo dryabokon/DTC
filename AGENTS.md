@@ -90,4 +90,5 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 | `add-dataset` | turn frames + Anti-UAV json or MOT data into a source with ground truth; screen many sequences fast |
 | `known-issues` | the gotchas that already cost time (shell quoting, pkill, VPN, clock, idle pause, ...) |
 | `unreal-rtsp` | use the Unreal game Night427 (packaged build on the PC) as an RTSP source `rtsp://<PC>:8554/stream` for the Pi |
+| `kin-experiments` | try an idea on KIN: hypothesis, new model name, smoke, `dtc shake` on dev, decision rule, journal `docs/kin_experiments.md` |
 | `synth-small` | synthetic small-object videos (noise gap, look-alikes, crossings) with exact GT; the KIN tracker; which object a box was on |
