@@ -407,8 +407,16 @@ class WebApp:
                     'paused': bool(self.E is not None and self.E.is_paused()), 'bench_hold': bool(self.E is not None and self.E._bench_held),
                     'idle_hold': bool(self.E is not None and self.E._idle_held),
                     'can_pause': bool(self.E is not None and getattr(self.E.Grabber, 'can_pause', False)),
+                    **self._playback(),
                     'sot_stop_age': (time.time() - self.P.SOT.stop_time) if self.P is not None and self.P.SOT.stop_reason else None}
         # ----------------------------------------------------------------------------------------------------------------------
+    def _playback(self):
+        """Video files: the frame on screen, the frame count and fps - the Live tab shows how much has played on hover."""
+        G = self.E.Grabber if self.E is not None else None
+        if G is None or not getattr(G, 'can_pause', False):
+            return {'position': None, 'n_frames': None, 'fps': None}
+        return {'position': int(getattr(G, 'position', 0) or 0), 'n_frames': getattr(G, 'n_frames', None), 'fps': getattr(G, 'fps', None)}
+    # ----------------------------------------------------------------------------------------------------------------------
     def get_key(self):
         with self._key_lock:
             result = self.key

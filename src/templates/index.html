@@ -62,6 +62,13 @@
   #freeze { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 4px; }
   #sotPreview { position: absolute; border: 2px dashed var(--sot); pointer-events: none; display: none; border-radius: 2px; }
   #sotPreview.drag { border-style: solid; }
+  /* video files: how much has played, shown while the mouse is over the video (like the clip controls in Runs); clicks go through */
+  #playBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 7px; line-height: 1.2; pointer-events: none; opacity: 0; transition: opacity .15s;
+             background: linear-gradient(transparent, rgba(0,0,0,.65)); border-radius: 0 0 4px 4px; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #videoWrap:hover #playBar:not([hidden]) { opacity: 1; }
+  #playBar .track { height: 4px; background: rgba(255,255,255,.3); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+  #playBar .fill { height: 100%; width: 0; background: #fff; }
+  #playBar .txt { display: flex; justify-content: space-between; }
 
   /* tabs: Live (video) · Benchmark · Runs */
   #tabs { display: flex; gap: 2px; }
@@ -96,6 +103,7 @@
   #runsView h3 { font-size: 12px; margin-top: 24px; }
   table.grid { font-size: 13.5px; margin-top: 12px; } table.grid td, table.grid th { padding: 6px 14px; } table.grid td.n { text-align: right; } table.grid th { text-align: left; }
   .helpable { cursor: help; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+  th.sortable { cursor: pointer; user-select: none; } th.sortable:hover, th.sorted { color: var(--text); background: var(--field); }
   /* Label tab: one object per frame, operator + tracker */
   #labelView { min-height: 0; min-width: 0; display: flex; }          /* min-width: a long stop message must not widen the page */
   #l_main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--video-bg); }
@@ -137,9 +145,11 @@
              border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.4); padding: 6px; }   /* fixed: over the stage, not cut by the panel */
   .vp-menu[hidden] { display: none; }
   .vp-menu input { width: 100%; margin: 0 0 6px; }
-  #l_pick_list { flex: 1; min-height: 0; overflow-y: auto; }
+  #l_pick_list, .vp-list { flex: 1; min-height: 0; overflow-y: auto; }
   .vp-row { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 6px; cursor: pointer; }
   .vp-row:hover { background: var(--field); } .vp-row.cur { background: color-mix(in srgb, #ff9500 14%, transparent); }
+  .vp-row.hl { outline: 1px solid var(--muted); outline-offset: -1px; }       /* the row Enter picks (arrow keys move it) */
+  #s_pick_btn:disabled { opacity: .6; cursor: default; }
   .vp-x { flex: none; border: 0; background: transparent; color: var(--muted); padding: 4px; border-radius: 5px; cursor: pointer; opacity: 0; }
   .vp-row:hover .vp-x { opacity: 1; } .vp-x:hover { color: var(--bad); background: var(--bad-soft); }
   .vp-row.ask { cursor: default; background: var(--field); flex-wrap: wrap; } .vp-row.ask .q { flex: 1; font-size: 12px; min-width: 200px; }
@@ -198,8 +208,14 @@
     <label class="check"><input type="checkbox" id="do_tracking"> Tracking</label>
 
     <div class="group">Video source</div>
-    <select id="source_select"></select>
-    <input id="source_custom" type="text" placeholder="or rtsp://... / path to video, Enter" title="Type a URL or a file path and press Enter">
+    <div id="s_pick" class="vpick">
+      <button type="button" id="s_pick_btn" class="vp-cur" aria-haspopup="listbox"><span class="vp-t"><b id="s_pick_name">…</b></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></button>
+      <div id="s_pick_menu" class="vp-menu" hidden>
+        <input id="source_custom" type="text" placeholder="search (several words: all of them) - or rtsp://... / a path, Enter" autocomplete="off">
+        <div id="s_pick_list" class="vp-list" role="listbox"></div>
+        <div class="vp-foot"><span id="s_pick_count" class="hint"></span><span class="hint">↑ ↓ Enter · Esc</span></div>
+      </div>
+    </div>
     <div id="source_status" class="hint"></div>
 
     <div class="group">Click-to-track</div>
@@ -221,6 +237,7 @@
       <img src="{{ url_for('video_feed') }}" id="cameraFeed" draggable="false" alt="video">
       <canvas id="freeze" hidden></canvas>
       <div id="sotPreview"></div>
+      <div id="playBar" hidden><div class="txt"><span id="playTime"></span><span id="playFrame"></span></div><div class="track"><div class="fill" id="playFill"></div></div></div>
     </div>
   </div>
 </main>
@@ -378,8 +395,28 @@
                 pill.textContent = on.length ? on.join(' + ') : 'video only'; pill.className = 'pill';
             }
             if (sotSize === null && data.sot_box_ratio) setSize(Math.round(data.sot_box_ratio * 100), false);
+            showPlayback(data);
         });
     }
+
+    //------------------------------------------------------------------------------------------------------------------
+    // video files: on hover, a bar at the bottom of the video shows how much has played (time and frame); cameras / streams: none
+    const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
+                        return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+    function showPlayback(d) {
+        const ok = d.position !== null && d.position !== undefined && d.n_frames > 0;
+        $('playBar').hidden = !ok;
+        if (!ok) return;
+        const n = Math.max(d.n_frames, d.position), fps = d.fps || 25;
+        $('playFill').style.width = (100 * d.position / n).toFixed(2) + '%';
+        $('playTime').textContent = `${mmss(d.position / fps)} / ${mmss(n / fps)}`;
+        $('playFrame').textContent = `frame ${d.position} / ${n} · ${Math.round(100 * d.position / n)}%`;
+    }
+    let playPoll = null;                                     // while the mouse is over the video: 4 updates a second, not 1
+    $('videoWrap').addEventListener('mouseenter', () => {
+        if (!playPoll) playPoll = setInterval(() => fetch('/get_config').then(r => r.json()).then(showPlayback).catch(() => {}), 250);
+    });
+    $('videoWrap').addEventListener('mouseleave', () => { clearInterval(playPoll); playPoll = null; });
     ['do_detection', 'do_classification', 'do_tracking'].forEach(k =>
         $(k).addEventListener('change', function () { post('/update_' + k, {enabled: this.checked}).then(updateFromFlask); }));
 
@@ -502,39 +539,78 @@
     loadSotModels();
 
     //------------------------------------------------------------------------------------------------------------------
+    // the source picker: a list with a search field - type a few letters (several words: every one must occur, any order) and
+    // only the matching videos / cameras stay; ↑ ↓ + Enter or a click switches. Text that matches nothing is taken as a URL /
+    // a path on Enter. The list is plain names (no thumbnails): videos/ may hold a thousand files.
+    let SRC = {list: [], current: null}, srcHl = -1;
+    const srcMatch = (words, s) => { const t = (s.label + ' ' + s.name).toLowerCase(); return words.every(w => t.includes(w)); };
+    function srcRows() {
+        const words = $('source_custom').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        return words.length ? SRC.list.filter(s => srcMatch(words, s)) : SRC.list;
+    }
+    function renderSources() {
+        const cur = SRC.list.find(s => s.name === SRC.current);
+        $('s_pick_name').textContent = cur ? cur.label : (SRC.current || '— pick a source —');     // a URL / custom path: as typed
+        $('s_pick_btn').title = $('s_pick_name').textContent;
+        if ($('s_pick_menu').hidden) return;
+        const box = $('s_pick_list'), rows = srcRows();
+        box.innerHTML = '';
+        rows.forEach((s, i) => {
+            const r = document.createElement('div');
+            r.className = 'vp-row' + (s.name === SRC.current ? ' cur' : '') + (i === srcHl ? ' hl' : '');
+            r.setAttribute('role', 'option'); r.title = s.label;
+            r.innerHTML = '<span class="vp-t"><b></b></span>'; r.querySelector('b').textContent = s.label;
+            r.addEventListener('click', () => { closeSrc(); switchSource(s.name); });
+            box.appendChild(r);
+        });
+        if (!rows.length) box.innerHTML = '<div class="hint" style="padding:6px">nothing matches - Enter switches to it as a URL / a path</div>';
+        $('s_pick_count').textContent = rows.length === SRC.list.length ? `${rows.length} sources` : `${rows.length} of ${SRC.list.length}`;
+        const h = box.children[srcHl]; if (h && h.classList.contains('vp-row')) h.scrollIntoView({block: 'nearest'});
+    }
+    function openSrc() {
+        const r = $('s_pick_btn').getBoundingClientRect(), m = $('s_pick_menu');
+        m.style.left = r.left + 'px'; m.style.top = (r.bottom + 4) + 'px'; m.style.maxHeight = Math.max(200, innerHeight - r.bottom - 14) + 'px';
+        m.hidden = false; $('source_custom').value = '';
+        srcHl = SRC.list.findIndex(s => s.name === SRC.current);      // opens on the current source
+        renderSources(); $('source_custom').focus();
+    }
+    function closeSrc() { $('s_pick_menu').hidden = true; $('source_custom').blur(); }
+    $('s_pick_btn').addEventListener('click', e => { e.currentTarget.blur(); if ($('s_pick_menu').hidden) openSrc(); else closeSrc(); });
+    document.addEventListener('mousedown', e => { if (!$('s_pick_menu').hidden && !e.target.closest('#s_pick')) closeSrc(); });
+    document.addEventListener('keydown', e => {      // Esc closes the open list and does nothing else (no SOT cancel, no Esc Esc quit)
+        if (e.key === 'Escape' && !$('s_pick_menu').hidden) { e.stopImmediatePropagation(); e.preventDefault(); closeSrc(); }
+    }, true);
+    $('source_custom').addEventListener('input', () => { srcHl = srcRows().length ? 0 : -1; renderSources(); });   // Enter: the best match
+    $('source_custom').addEventListener('keydown', e => {
+        const rows = srcRows();
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (rows.length) srcHl = Math.max(0, Math.min(rows.length - 1, srcHl + (e.key === 'ArrowDown' ? 1 : -1)));
+            renderSources(); return;
+        }
+        if (e.key !== 'Enter') return;
+        const v = e.target.value.trim(), pick = rows[srcHl];
+        if (!pick && !v) return;
+        closeSrc(); switchSource(pick ? pick.name : v);
+    });
     function loadSources(message) {
         fetch('/sources').then(r => r.json()).then(data => {
-            const sel = $('source_select');
-            sel.innerHTML = '';
-            let found = false;
-            data.sources.forEach(s => {
-                const o = document.createElement('option');
-                o.value = s.name; o.textContent = s.label;
-                if (s.name === data.current) { o.selected = true; found = true; }
-                sel.appendChild(o);
-            });
-            if (!found && data.current) {           // current source is a URL / custom path
-                const o = document.createElement('option');
-                o.value = data.current; o.textContent = data.current; o.selected = true;
-                sel.appendChild(o);
-            }
+            SRC = {list: data.sources || [], current: data.current || null};
+            renderSources();
             $('source_status').textContent = message || '';
         });
     }
     function switchSource(spec) {
         spec = (spec || '').trim();
         if (spec === '') return;
-        const sel = $('source_select');
-        sel.disabled = true;                          // one switch at a time
+        const btn = $('s_pick_btn');
+        btn.disabled = true;                          // one switch at a time
         $('source_status').textContent = 'Switching to ' + spec + ' ...';
         post('/switch_source', {source: spec}).then(r => r.json()).then(data => {
-            if (data.ok) { $('source_custom').value = ''; setTimeout(() => { sel.disabled = false; loadSources(); }, 1500); }
-            else { sel.disabled = false; loadSources('Error: ' + data.error); }     // dropdown back to the current source, error stays visible
-        }).catch(() => { sel.disabled = false; loadSources(); });
+            if (data.ok) setTimeout(() => { btn.disabled = false; loadSources(); }, 1500);
+            else { btn.disabled = false; loadSources('Error: ' + data.error); }     // the picker back on the current source, the error stays visible
+        }).catch(() => { btn.disabled = false; loadSources(); });
     }
-    // picking an entry switches right away; a typed URL / path switches on Enter
-    $('source_select').addEventListener('change', e => switchSource(e.target.value));
-    $('source_custom').addEventListener('keydown', e => { if (e.key === 'Enter') switchSource(e.target.value); });
 
     //------------------------------------------------------------------------------------------------------------------
     // Esc Esc (twice within 0.6 s, on any tab): quit the app - the graceful stop (video, report, labels saved). One Esc only

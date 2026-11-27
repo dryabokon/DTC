@@ -25,6 +25,7 @@ class Grabber_AV:
         self._restart = False                   # files: start again from the first frame
         self.position = 0                       # files: index of the frame on screen (1 = first)
         self.fps = None                         # files: frame rate of the video
+        self.n_frames = None                    # files: frames in the video (the container's count or duration x fps)
         self.stop_event = threading.Event()
         threading.Thread(target=self._run_file if self.is_file else self._run_stream, daemon=True).start()
         return
@@ -68,6 +69,10 @@ class Grabber_AV:
         stream = next(s for s in container.streams if s.type == "video")
         stream.thread_type = "AUTO"
         fps = float(stream.average_rate or stream.guessed_rate or 25)
+        n = int(stream.frames or 0)                     # the container's count; some files have none -> from the duration
+        if n <= 0 and container.duration:
+            n = int(round(container.duration / av.time_base * fps))
+        self.n_frames = n or None
         return container, stream, fps
 
     # ------------------------------------------------------------------------------------------------------------------

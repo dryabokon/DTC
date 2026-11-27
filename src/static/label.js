@@ -38,6 +38,8 @@
     let SOURCES = [];
     const BIN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13 M8 5.5V3.5h4v2 M5.5 5.5l1 11h7l1-11"/></svg>';
     const thumbUrl = s => `/label/thumb?name=${encodeURIComponent(s.name)}&v=${encodeURIComponent(s.sub)}`;
+    // several words: every one must occur (any order) - 'itc 03' finds itc/.../clip_03
+    const pickMatch = (q, s) => { const t = (s.label + ' ' + s.sub).toLowerCase(); return q.split(/\s+/).filter(Boolean).every(w => t.includes(w)); };
     function fillSources(list, st) { SOURCES = list || []; renderPick(st); }
     function refreshSources() { getJ('/label/sources').then(d => fillSources(d.sources, d.state)); }
     function renderPick(st) {
@@ -47,7 +49,7 @@
         $('l_pick_img').hidden = !it; if (it) $('l_pick_img').src = thumbUrl(it);
         const q = $('l_path').value.trim().toLowerCase(), box = $('l_pick_list');
         box.innerHTML = '';
-        SOURCES.filter(s => !q || (s.label + ' ' + s.sub).toLowerCase().includes(q)).forEach(s => {
+        SOURCES.filter(s => pickMatch(q, s)).forEach(s => {
             const r = document.createElement('div');
             r.className = 'vp-row' + (s.name === name ? ' cur' : ''); r.setAttribute('role', 'option');
             r.innerHTML = `<img loading="lazy" alt=""><span class="vp-t"><b></b><span></span></span><button type="button" class="vp-x">${BIN}</button>`;
@@ -102,7 +104,7 @@
         if (e.key === 'Escape') { e.stopPropagation(); closePick(); return; }
         if (e.key !== 'Enter') return;
         const v = e.target.value.trim(); if (!v) return;
-        const rows = SOURCES.filter(s => (s.label + ' ' + s.sub).toLowerCase().includes(v.toLowerCase()));
+        const rows = SOURCES.filter(s => pickMatch(v.toLowerCase(), s));
         closePick(); openVideo(rows.length === 1 ? rows[0].name : v);     // one match: that one; else a path / a source name
     });
     let resumeAt = null;                             // a reopened project: go to its last labeled frame once it is decoded
