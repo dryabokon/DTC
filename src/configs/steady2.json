@@ -1,0 +1,4 @@
+{"dst": "videos/full_truncated_clean_steady2",
+ "note": "chosen by the user on 2026-11-28 from the marked copies: one cut per video at most, 21 of the 27 videos stay",
+ "cut": {"06": [653, 719], "08": [188, 220], "23": [1068, 1145]},
+ "drop": ["04", "12", "18", "22", "25", "26"]}
