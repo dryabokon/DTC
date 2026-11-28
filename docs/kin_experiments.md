@@ -334,3 +334,14 @@ is not higher, and the mean is higher on most videos.
   pooled on `full_truncated_clean_steady` and not lower on `full_truncated_clean`.
 - Rule fixed before the run: accepted if pooled F1 is higher by >= 0.005 on the steady set AND not lower by more than 0.003
   on the clean set (with the shakes: there the detector fires on every broken frame - the false-alarm test).
+- Result (bench 0029 steady, 0030 clean; exact click, laptop x86): REJECTED. Pooled F1 KIN10 -> KIN12: steady 0.848 -> 0.818,
+  clean 0.847 -> 0.828 (NCCM 0.826 / 0.829). Steady: better on 17 (0.885 -> 0.997), 11 (0.750 -> 0.831), 13 (0.794 -> 0.844),
+  08 (0.962 -> 0.995: back on the target 2 frames after the cut instead of 17); worse on 16 (0.985 -> 0.493), 05 (0.945 -> 0.712),
+  15 (0.991 -> 0.895), 00 (0.975 -> 0.929); 9 videos unchanged. Clean: 05 +0.211, 03 +0.081 against 10 -0.354, 00 -0.117, 13 -0.114.
+- Why: the gain is where it was expected (the position gate after a real break), the loss is the detector's false alarms: the
+  image "breaks" 29 times in 16 (no cut there) and 34 times in 03, and every alarm opens 2 s in which NCCM may take any
+  look-alike in the whole frame. The position gate is what protects NCCM among look-alikes; a break signal may lift it only
+  when the signal is reliable. Not explained: a single replay of 16 (`break_try.py`) gave 654 hits of 689 where the bench
+  gave 334 - the video is unstable between runs (as in E12), so per-video numbers here are weak; the pooled loss on both sets is not.
+- What stays: the ceiling of the whole "shake" topic is +0.016 for KIN10 and a first honest try gave -0.02 / -0.03. Closed
+  unless a reliable break signal comes from outside (the video link's own "signal lost" flag).
