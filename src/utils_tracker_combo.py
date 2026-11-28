@@ -11,7 +11,13 @@ frames) and KIN8 hits on 8 % of the target frames where NCCM does not; the two f
             silent - the lever found in the decision data set: with a true reference KIN's switch decision is 0.67, with its
             own 0.18).
 
+    KIN12   KIN10 + a break of the image (a cut, a burst of noise, a camera jerk: correlation with the previous frame
+            < BREAK_CORR, or the scene moves > BREAK_JERK px) is told to NCCM: it searches the whole frame at once, without
+            its "the target cannot have moved that far" gate (Reacq.on_break). Bench 0028: after the cuts the trackers are
+            not on a wrong object, they are silent for 10-80 frames and then find the right one.
+
 Interface as utils_tracker_sot.Tracker_SOT for bench_worker: start, update, is_active, stop_reason, model."""
+import cv2
 import numpy as np
 
 import utils_tracker_kin
@@ -19,8 +25,11 @@ import utils_tracker_reacq
 
 COMBO_MODELS = {'KIN10': {'label': "KIN10: NCCM, and KIN8's box while NCCM shows none", 'pi_ms': 110, 'main': 'NCCM', 'aid': 'KIN8', 'teach': False},
                 'KIN11': {'label': 'KIN11: KIN10 + while NCCM follows the target it keeps KIN8 on the same object', 'pi_ms': 110,
-                          'main': 'NCCM', 'aid': 'KIN8', 'teach': True}}
+                          'main': 'NCCM', 'aid': 'KIN8', 'teach': True},
+                'KIN12': {'label': 'KIN12: KIN10 + after a break of the image NCCM searches the whole frame at once', 'pi_ms': 110,
+                          'main': 'NCCM', 'aid': 'KIN8', 'teach': False, 'breaks': True}}
 TEACH_AFTER = 12                     # frames in a row NCCM must have shown a box before it corrects KIN
+BREAK_CORR, BREAK_JERK, BREAK_RESP = 0.5, 20.0, 0.15     # as src/exp_steady.image_events: 'broken' and 'jerk' (frames at 1/4 size)
 # ----------------------------------------------------------------------------------------------------------------------
 class Combo:
     def __init__(self, model, models_dir=None, fps=25.0):
@@ -29,6 +38,7 @@ class Combo:
         self.main = utils_tracker_reacq.Reacq(spec['main'], models_dir, fps)
         self.aid = utils_tracker_kin.Kin(spec['aid'], models_dir, fps)
         self.stop_reason, self.active, self.shown, self.run = None, False, None, 0
+        self.small, self.win, self.breaks = None, None, 0
 # ----------------------------------------------------------------------------------------------------------------------
     @property
     def is_active(self):
@@ -37,10 +47,27 @@ class Combo:
     def start(self, frame, box):
         ok = self.main.start(frame, box)
         self.aid.start(frame, box)
+        self._broke(frame)
         self.active, self.run = bool(ok) or self.aid.is_active, 0
         return self.active
 # ----------------------------------------------------------------------------------------------------------------------
+    def _broke(self, frame):
+        """did the image break between the previous frame and this one"""
+        s = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA).astype(np.float32)
+        p, self.small = self.small, s
+        if p is None or p.shape != s.shape:
+            return False
+        if p.std() < 1e-3 or s.std() < 1e-3 or float(np.corrcoef(p.ravel(), s.ravel())[0, 1]) < BREAK_CORR:
+            return True
+        if self.win is None:
+            self.win = cv2.createHanningWindow(s.shape[::-1], cv2.CV_32F)
+        (dx, dy), resp = cv2.phaseCorrelate(p, s, self.win)
+        return 4 * float(np.hypot(dx, dy)) > BREAK_JERK and resp > BREAK_RESP
+# ----------------------------------------------------------------------------------------------------------------------
     def update(self, frame):
+        if self.spec.get('breaks') and self._broke(frame) and self.main.is_active:
+            self.breaks += 1
+            self.main.on_break(frame)
         a, sa = self.main.update(frame) if self.main.is_active else (None, 0.0)
         b, sb = self.aid.update(frame) if self.aid.is_active else (None, 0.0)
         self.run = self.run + 1 if a is not None else 0

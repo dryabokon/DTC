@@ -28,6 +28,7 @@ STABLE = 3
 GATE_PX_S = 120.0
 OVERLAY_DIFF = 1.5                  # mean |diff| of the patch vs 1 s ago below this = static overlay
 VERIF_BACK_S, VERIF_NCC, VERIF_S = 1.5, 0.35, 0.5
+FREE_S = 2.0                        # on_break(): the position gate is off for this long (only KIN12 calls it; NCCM / NCCS never do)
 # the benchmark lists these next to utils_tracker_sot.SOT_MODELS (Benchmark tab only: not in Live / Label, the default stays NANO)
 REACQ_MODELS = {
     'NCCM': {'label': 'NCCM: NANO + re-acquisition', 'verify': False, 'pi_ms': 30},
@@ -69,6 +70,7 @@ class Reacq:
         self.last_seen = (self.n, self._centre(box))
         self.after_reacq, self.bad = False, 0
         self.stable = []
+        self.free_until = -1
         self.active = True
         return self._restart(frame, box)
 
@@ -111,24 +113,46 @@ class Reacq:
         self.bad = self.bad + 1 if ncc(c, old) < VERIF_NCC else 0
         return self.bad >= int(VERIF_S * self.fps)
 
-    def _to_search(self, reason):
-        self.stop_reason = reason
+    def _fresh(self):
         hist = list(self.hist)
         fresh = []
         for s in K_BACK_S:
             k = int(s * self.fps)
             if len(hist) > k and hist[-1 - k][2] is not None:
                 fresh.append(hist[-1 - k][2])
+        return fresh
+
+    def on_break(self, frame):
+        """The image broke (a cut, a burst of noise, a camera jerk) - told from outside, before update() of that frame.
+        Where the target was says nothing now: the position gate is off for FREE_S, and when the whole-frame search already
+        sees the target elsewhere NANO is stopped at once instead of sitting on the old place until it gives up
+        (bench 0028: the search saw the target of 08 from the first frame after the cut and the gate refused it for 13)."""
+        self.free_until = self.n + int(FREE_S * self.fps)
+        if self.mode != 'track' or not self.hist:
+            return
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        fresh = self._fresh()
+        best = self._best(g, [self.click] + fresh if fresh else self.templates)
+        if best is None:
+            return
+        v, lead, x, y, w, h = best
+        c, c0 = (x + w / 2.0, y + h / 2.0), self._centre(self.hist[-1][1])
+        if v >= MIN_NCC and lead >= LEAD and np.hypot(c[0] - c0[0], c[1] - c0[1]) > max(w, h) and not self._overlay(g, [x, y, x + w, y + h]):
+            self._to_search('the image broke and the target is seen elsewhere')
+
+    def _to_search(self, reason):
+        self.stop_reason = reason
+        fresh = self._fresh()
         if fresh:                               # a long enough segment: its own look replaces the older K-back templates
             self.templates = [self.click] + fresh
         self.inner, self.mode, self.stable, self.bad = None, 'search', [], 0
         self.after_reacq = False
 
     # ------------------------------------------------------------------------------------------------------------------
-    def _search(self, frame, g):
+    def _best(self, g, templates):
         H, W = g.shape
         best = None                             # (score, lead, x1, y1, w, h)
-        for t in self.templates:
+        for t in templates:
             if t is None:
                 continue
             for s in SCALES:
@@ -142,13 +166,17 @@ class Reacq:
                 r2 = r.copy()
                 r2[max(0, y - h):y + h + 1, max(0, x - w):x + w + 1] = -1     # the best elsewhere, for the lead
                 best = (v, v - float(r2.max()), x, y, w, h)
+        return best
+
+    def _search(self, frame, g):
+        best = self._best(g, self.templates)
         if best is None:
             return None, 0.0
         v, lead, x, y, w, h = best
         box = [x, y, x + w, y + h]
         c = self._centre(box)
         n0, c0 = self.last_seen
-        reach = GATE_PX_S * (self.n - n0) / self.fps + 1.5 * max(w, h)
+        reach = float('inf') if self.n <= self.free_until else GATE_PX_S * (self.n - n0) / self.fps + 1.5 * max(w, h)
         ok = v >= MIN_NCC and lead >= LEAD and np.hypot(c[0] - c0[0], c[1] - c0[1]) <= reach and not self._overlay(g, box)
         if not ok:
             self.stable = []

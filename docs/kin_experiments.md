@@ -317,3 +317,20 @@ is not higher, and the mean is higher on most videos.
   13 0.556 -> 0.727, 16 0.736 -> 0.494; NCCM 07 0.861 -> 0.813. Mean |change| per video 0.02-0.14. One click on one video does
   not carry a conclusion; pooled over 17 videos the three models moved by 0.001-0.005. KIN10 > NCCM held on both sets
   (+0.018 and +0.022).
+
+## E13 - KIN12: after a break of the image NCCM searches the whole frame at once (2026-11-28)
+
+- Diagnosis (bench 0028, `runs/kin_eval/tools/break_after.py`, `break_ceiling.py`, `reacq_trace.py`): after the 19 cuts the
+  trackers that were on the target are mostly NOT on a wrong object - they are silent for 10-80 frames and then find the
+  right one (NCCM back after 11-58 frames, never in 06 and 20; KIN8 after 17-90). So "wait before picking" (the first idea)
+  would lose more. In 08 NCCM's search sees the target from its first frame (NCC 0.94, lead 0.16-0.24) and the position gate
+  ("not faster than 120 px/s from where it was") refuses it for 13 frames; before that NANO sits 4 frames on the old place.
+  In 03 the gate is not the cause (the lead is < 0.10 in noise for 30 frames).
+- Ceiling: with an instant re-acquisition after every cut F1 would be NCCM 0.826 -> 0.856, KIN8 0.722 -> 0.741, KIN10
+  0.848 -> 0.864. That is all the shakes hold for KIN10: +0.016.
+- Hypothesis: a break detector in the pipeline (correlation with the previous frame < 0.5 or a scene shift > 20 px, as
+  `exp_steady.image_events`) that tells NCCM "the old place means nothing" - no position gate for 2 s, NANO stopped at once
+  when the whole-frame search sees the target elsewhere - brings KIN10 a part of that ceiling: KIN12 >= KIN10 + 0.005
+  pooled on `full_truncated_clean_steady` and not lower on `full_truncated_clean`.
+- Rule fixed before the run: accepted if pooled F1 is higher by >= 0.005 on the steady set AND not lower by more than 0.003
+  on the clean set (with the shakes: there the detector fires on every broken frame - the false-alarm test).
