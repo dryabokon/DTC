@@ -73,6 +73,15 @@ alarms cost more than the gate; the whole shake topic holds at most +0.016 for K
 Benchmark noise: a mere re-encode moved single videos by up to 0.24 (KIN8) while the pooled F1 moved 0.001-0.005 - a pooled
 difference under ~0.01 is nothing, and a per-video difference needs the same frames (paired) or several clicks.
 
+**4e. The second set: `videos/full_truncated_clean_steady2`** (user, 2026-11-28; replaces the automatic `..._steady`). 21 videos, the
+cuts and the dropped videos chosen by the user by eye: `src/configs/steady2.json`, built by `python src/exp_steady.py --plan
+src/configs/steady2.json` (untouched videos are copied byte for byte). Benchmark on it: the 16 videos 00 03 05 06 07 08 09 10 11
+13 15 16 17 20 21 24 (04 is out). Changing a data set: marked check copies first (`runs/kin_eval/tools/steady_marked.py` -> `runs/steady/
+<set>/marked`), then a per-video table of the verdicts, build after the user confirms. A fast answer = ONE model (the best), ~12 min;
+the full comparison (5 models, ~1 h) only when asked. A version is accepted only when its gain shows on both sets.
+Break tools: `break_after.py`, `break_ceiling.py` (what instant re-acquisition after the cuts would give), `reacq_trace.py` (why NCCM is
+silent), `bench_line.py` (one video as a line per model), `kin_peek.py` (KIN from the inside around the target).
+
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
 does not count - one click's number is luck. Report "by the letter" honestly and add what the letter hides: KIN6 passed
