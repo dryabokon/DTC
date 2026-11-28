@@ -345,3 +345,21 @@ is not higher, and the mean is higher on most videos.
   gave 334 - the video is unstable between runs (as in E12), so per-video numbers here are weak; the pooled loss on both sets is not.
 - What stays: the ceiling of the whole "shake" topic is +0.016 for KIN10 and a first honest try gave -0.02 / -0.03. Closed
   unless a reliable break signal comes from outside (the video link's own "signal lost" flag).
+
+## E14 - KIN13 / KIN14: the one track twice as bright as every other is the target (2026-11-28)
+
+- Diagnosis (bench 0027, `runs/kin_eval/tools/bench_line.py`): 04 alone holds 30 % of KIN10's wrong frames (then 13: 11 %, 11: 9 %,
+  03: 8 %). In 04 the camera slews - the target moves ~50 px per frame from frame 48 - both trackers drop it and stay silent for
+  hundreds of frames (NCCM shows no box on 1235 of 1615 target frames, KIN8 on 683) while the target is the only bright dot
+  on a clear sky. Its labels also lag the blob on some frames (52, 240).
+- Measured on the decision data set (`runs/kin_decisions/0001`, KIN8's tracks as candidates): the target is the brightest
+  candidate in 79 % of the lost events where it is a candidate (87 % while tracking); "one candidate >= 2 x brighter than every
+  other" fires in 70 of 304 lost events and is the target in 70 of 70 (>= 1.3 x: 93 of 100); while tracking 1055 of 1056.
+  The learned score is right in 55 % of the lost events. Earlier feature work compared candidates with a REFERENCE
+  (brightness now vs then) and missed the rank inside the frame.
+- Hypothesis: KIN13 = KIN8 + this rule (a dominant track for 3 frames is picked when lost and switched to when another is
+  followed; on only if the tracked target was the brightest in >= 80 % of >= 24 trusted frames, so a click on a dim object
+  among brighter ones never triggers it). Expected on the 17 clean videos: KIN13 > KIN8 (0.727) by >= 0.02, mostly 04, 10, 05, 13;
+  KIN14 (NCCM's box, KIN13's while NCCM shows none) > KIN10 (0.847) by >= 0.01.
+- Rule fixed before the run: KIN13 accepted if pooled >= KIN8 + 0.02; KIN14 accepted if pooled >= KIN10 + 0.01. Per-video numbers
+  are reported, not decided on (one click on a video is noise, E12).
