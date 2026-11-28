@@ -413,3 +413,15 @@ is not higher, and the mean is higher on most videos.
 - So KIN14's +0.017 is one video on one set. It never loses pooled, but "KIN14 > KIN10" is not established; the honest
   ranking is KIN14 ~ KIN10 > NCCM (0.849 / 0.848 / 0.826 here, 0.864 / 0.847 / 0.829 on clean). The acceptance in E14 was by the
   rule on one set - from now on a version is accepted only if the gain shows on BOTH sets.
+
+## The steady2 set (2026-11-28, the user's cuts) and KIN14 on it (bench 0036, exact click, laptop x86)
+
+- The user looked at marked copies of every automatic cut and rejected the automatic rule: at most one cut per video, only a
+  long loss of the labels that really is a shake. `videos/full_truncated_clean_steady2` = 21 videos: cuts in 06 (653-719), 08
+  (188-220), 23 (1068-1145); 04, 12, 18, 22, 25, 26 dropped; the rest copied byte for byte (`src/configs/steady2.json`,
+  `python src/exp_steady.py --plan ...`). Benchmark set: 16 videos (the 17 of `hits` without 04).
+- KIN14 on steady2: pooled F1 0.886 (precision 0.898, recall 0.875). On the same 16 videos of the clean set (0031): 0.885 -
+  the cuts give +0.001: 08 0.938 -> 0.962, 06 0.908 -> 0.914, the other 14 are the same files and the same numbers to 3 digits
+  (no re-encode noise any more). The step from 0.864 to 0.885 is 04 leaving the set, not the cuts.
+- Same 16 videos, clean set, earlier runs: KIN10 0.882, NCCM 0.861, KIN13 0.785, KIN8 0.774. Weakest for KIN14: 13 (0.62), 05 (0.78),
+  03 (0.81), 11 (0.83).
