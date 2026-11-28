@@ -53,9 +53,11 @@ PRESETS = {
                  **DEFAULTS, 'models': ['NANO', 'VIT', 'SIAMBAN'], 'sequences': '*', 'tracks': 5},
     'full':     {'label': 'Full - every model (SIAMFC is slow), every video, 10 objects per video',
                  **DEFAULTS, 'models': ['NANO', 'VIT', 'SIAMBAN', 'SIAMFC'], 'sequences': '*', 'tracks': 10},
-    # the operator's own strike videos (videos/full_truncated, ground truth = one target each); 'launch_1' is not in the store
-    'hits':     {'label': 'Hits - NANO, VIT, SIAMBAN on the 17 operator videos (videos/full_truncated), one target each, shaken click',
-                 **DEFAULTS, 'shake': True, 'models': ['NANO', 'VIT', 'SIAMBAN'], 'sequences': ['full_truncated/13', 'full_truncated/03', 'full_truncated/06', 'full_truncated/07', 'full_truncated/08', 'full_truncated/09', 'full_truncated/10', 'full_truncated/11', 'full_truncated/15', 'full_truncated/16', 'full_truncated/17', 'full_truncated/20', 'full_truncated/04', 'full_truncated/05', 'full_truncated/00', 'full_truncated/21', 'full_truncated/24']},
+    # the operator's own strike videos without the HUD (videos/full_truncated_clean, made by exp_hud_clean; ground truth = one target each).
+    # 2026-11-28: the 21 videos the user kept - 04, 12, 18, 22, 25, 26 are not relevant and left the folder
+    'hits':     {'label': 'Hits - NANO, VIT, SIAMBAN on the 21 operator videos without HUD (videos/full_truncated_clean), one target each, shaken click',
+                 **DEFAULTS, 'shake': True, 'models': ['NANO', 'VIT', 'SIAMBAN'],
+                 'sequences': ['full_truncated_clean/%s' % v for v in '00 01 02 03 05 06 07 08 09 10 11 13 14 15 16 17 19 20 21 23 24'.split()]},
 }
 OBJECTS = (3, 5, 10, 20, 0)                     # the choices offered in the UI (0 = all)
 # ----------------------------------------------------------------------------------------------------------------------
