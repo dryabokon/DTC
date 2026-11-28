@@ -56,6 +56,20 @@ One click on ONE video is noise up to +-0.05 (max seen 0.23) - compare the set, 
 `full_truncated` itself has the HUD (range scale, numbers, labels): KIN sat on it in 13 % of all target frames. The clean
 copy is made by `python src/exp_hud_clean.py` (report with source | clean | erased sheets in `runs/hud_clean/<folder>/`).
 
+**4d. Offline first, a run second.** Three cheap checks that replaced versions on 2026-11-28:
+- a rule that only chooses WHOSE box to show (two models side by side) is scored exactly from one bench run of both:
+  `runs/kin_eval/tools/bench_combine.py <run> NCCM KIN8` (KIN10 was predicted 0.847 and measured 0.847);
+- a rule about a decision (hold / switch / acquire) is first tried on the decision data set: `python src/exp_kin_decisions.py
+  collect`, then `report <dir>` (page through the skill `report`) and `runs/kin_eval/tools/dec_accum.py`, `dec_offruns.py`
+  ("average the score over time" was refuted this way, no version made);
+- a cause is first counted: `shake_find.py` (losses that begin at an interference), `det_on_target.py`, `bench_losses.py`.
+The loop is run without asking for each step (user, 2026-11-28): hypothesis into the journal -> new model name -> commit ->
+bench on the 17 clean videos -> table against the saved baselines -> decision by the rule -> journal -> next hypothesis.
+Baselines: 0025 NCCM 0.829 / KIN8 0.727, 0027 KIN10 0.847 (accepted: NCCM's box, KIN8's while NCCM shows none) / KIN11 0.846
+(rejected), 0028 the same three on `full_truncated_clean_steady` (shakes cut out by `src/exp_steady.py`): 0.826 / 0.722 / 0.848.
+Benchmark noise: a mere re-encode moved single videos by up to 0.24 (KIN8) while the pooled F1 moved 0.001-0.005 - a pooled
+difference under ~0.01 is nothing, and a per-video difference needs the same frames (paired) or several clicks.
+
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
 does not count - one click's number is luck. Report "by the letter" honestly and add what the letter hides: KIN6 passed

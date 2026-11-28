@@ -302,3 +302,18 @@ is not higher, and the mean is higher on most videos.
   jerk, flash) or within 1.5 s after it, while 9 % of the target frames lie inside one (`runs/kin_eval/tools/shake_find.py`).
   `src/exp_steady.py` cuts the label gaps confirmed by such an image event (19 of the 29 gaps of the 17 videos; the other
   10 are "target not visible", they stay) -> `videos/full_truncated_clean_steady` (27 videos, 44 cuts, 2349 frames).
+
+## E12 - the shakes cut out (2026-11-28, the user's idea; bench 0028 on `videos/full_truncated_clean_steady`, exact click, laptop x86)
+
+- Hypothesis: without the shake frames (19 label gaps confirmed by an image event in the 17 videos, 6-133 frames each) the
+  trackers lose the target less: F1 up by >= 0.03 for NCCM and KIN10.
+- Result: NOT confirmed. Pooled F1 with the shakes -> cut out: NCCM 0.829 -> 0.826, KIN8 0.727 -> 0.722, KIN10 0.847 -> 0.848.
+- Why: the frames of a shake are not what loses the target - the break is. Of the trackers that were on the target just
+  before a shake, the target is kept for the next 2 s by NCCM in 6 of 13 with the shake and 7 of 11 with it cut out, KIN8 4 of
+  13 and 4 of 11, KIN10 8 of 15 and 9 of 14: after the cut the scene still jumps and the target has to be found again. A shake
+  detector that only freezes the tracker would change little; the value is in re-acquisition after a known break
+  (the acquire decision: top-1 0.55 in the decision data set). 19 shakes is a small sample.
+- By-product, the noise of the benchmark itself: 07, 13, 16 have no cut, only a re-encode (crf 12), and still moved - KIN8
+  13 0.556 -> 0.727, 16 0.736 -> 0.494; NCCM 07 0.861 -> 0.813. Mean |change| per video 0.02-0.14. One click on one video does
+  not carry a conclusion; pooled over 17 videos the three models moved by 0.001-0.005. KIN10 > NCCM held on both sets
+  (+0.018 and +0.022).
