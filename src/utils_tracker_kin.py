@@ -95,7 +95,13 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
               # each other, so their velocities are frozen and a static glyph "moves" at the 1.4 px / frame it once had - like the target
               'KIN8': {'label': 'KIN8: KIN7 + alibi: what was seen next to the target while it was tracked is never picked as the target',
                        'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True,
-                       'alibi': True}}
+                       'alibi': True},
+              # E9: on the clean wide set (bench 0025) KIN8 lost to NCCM on targets of 25-46 px: the detector (blob core 3-6 px)
+              # gives 2-5 peaks on such a target (2+ in 63-97 % of frames; 1 peak on the 10-14 px targets where KIN8 is good), so
+              # several tracks live on one object and the target track hops between them or is dropped
+              'KIN9': {'label': 'KIN9: KIN8 on a frame shrunk so that the clicked target is one blob (targets of 16 px and more)',
+                       'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True,
+                       'alibi': True, 'one_blob_px': 12.0}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
@@ -111,7 +117,10 @@ LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this man
                                               # (0: the Kalman gate alone, which after 8 misses reaches 80 px)
                   'yield_owned': False,       # KIN7: the first pick skips a blob that fits (place + brightness) a track of >= MIN_OBS
                                               # frames better than it fits the target
-                  'alibi': False}             # KIN8: tracks seen together with the clicked target are not candidates (see Kin._alibi)
+                  'alibi': False,             # KIN8: tracks seen together with the clicked target are not candidates (see Kin._alibi)
+                  'one_blob_px': 0.0}         # KIN9: a click with a side of ONE_BLOB_FROM px or more -> everything runs on the frame
+                                              # shrunk so that this side is one_blob_px (0: never; smaller clicks: as KIN8, exactly)
+ONE_BLOB_FROM = 16.0
 ALIBI_N, ALIBI_PX = 12, 2 * CLOSE_PX  # frames a track was seen together with the target, at least this far from it
 FIXED_N = 16                         # a peak on the same pixel (+-1) for this many frames more than it was absent = a fixed place (HUD)
 FIXED_AMP = 0.7                      # the target takes a blob on a fixed place only if it is this x as bright as the target was
@@ -298,6 +307,9 @@ class Kin:
     # ------------------------------------------------------------------------------------------------------------------
     def start(self, frame, box):
         self.det, self.tracks, self.next_id, self.n = Detector(self.fps), {}, 0, 0
+        side = max(box[2] - box[0], box[3] - box[1])
+        self.k = side / self.learn['one_blob_px'] if self.learn['one_blob_px'] and side >= ONE_BLOB_FROM else 1.0
+        frame, box = self._shrink(frame), [v / self.k for v in box]
         self.w, self.h = max(6.0, box[2] - box[0]), max(6.0, box[3] - box[1])
         cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
         g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -464,7 +476,13 @@ class Kin:
 
     def _box(self, t):
         x, y = t.pos
-        return [x - self.w / 2, y - self.h / 2, x + self.w / 2, y + self.h / 2]
+        return [v * self.k for v in (x - self.w / 2, y - self.h / 2, x + self.w / 2, y + self.h / 2)]
+
+    def _shrink(self, frame):
+        """KIN9: the frame at the scale where the clicked target is one blob (the box is returned at the full scale)."""
+        if self.k == 1.0:
+            return frame
+        return cv2.resize(frame, None, fx=1 / self.k, fy=1 / self.k, interpolation=cv2.INTER_AREA)
 
     def _lose(self, why):
         self.state, self.lost_at, self.target, self.stop_reason = 'lost', self.n, None, why
@@ -474,7 +492,7 @@ class Kin:
         self.n += 1
         t = self.tracks.get(self.target) if self.state == 'track' else None
         focus = (t.pos[0] + t.x[2], t.pos[1] + t.x[3]) if t is not None else None
-        g8 = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        g8 = cv2.cvtColor(self._shrink(frame), cv2.COLOR_BGR2GRAY)
         self._g = g8.astype(np.float32)
         self._sizes, self._bgr = {}, None
         blobs = self.det(g8, self.amp_ref, focus, NEAR_R * self.size)

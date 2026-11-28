@@ -233,3 +233,26 @@ is not higher, and the mean is higher on most videos.
   - 52 frames without a box while the target is visible, and during probation the choice leaves the right track for a new
   one for 18-55 frames (`_maybe_switch`: the target's own motion does not fit its profile). With the look-alike near, "back"
   is still 0.68-0.70.
+
+## E9 - KIN9: one blob per target - the frame shrunk by the click size (2026-11-28)
+
+- Why (diagnosis first, laptop x86): on the wide set (17 videos of `videos/full_truncated`, bench 0024) KIN8 0.597 vs NCCM 0.802.
+  Cause 1 was the HUD: 13.4 % of all target frames KIN8 sat on the range scale; on the copies without HUD
+  (`videos/full_truncated_clean`, `src/exp_hud_clean.py`; bench 0025, exact click) KIN8 0.727, NCCM 0.829. Cause 2: the videos
+  where KIN8 is still far behind (05, 10, 15, 16) have targets of 25-46 px; the detector has a peak inside the GT box in
+  99-100 % of the frames, but 2-5 of them (2+ in 63-97 % of the frames; median 1 on the 10-14 px targets of 17, 20, 21, 24):
+  several tracks on one object. Layer: detector scale -> association. (`runs/kin_eval/tools/det_on_target.py`, `bench_crops.py`)
+- Hypothesis: if a target clicked with a side of >= 16 px is tracked on a frame shrunk so that this side is 12 px (one blob),
+  KIN9 gains >= 0.2 F1 on each of 05, 10, 15, 16 and >= 0.05 on the 17 clean videos, and equals KIN8 where the click is
+  smaller than 16 px (small_01-03: the same code path, k = 1).
+- Version: KIN9 = KIN8 + `one_blob_px` 12 (`ONE_BLOB_FROM` 16); everything else, incl. every pixel constant, as KIN8 but in
+  the shrunk frame's pixels. The scale is fixed at the click (a target that grows later is not followed - known limit).
+- Check: bench, exact click, 17 clean videos (KIN8 = run 0025, not re-run) + small/ (KIN8 = run 0021).
+- Result (bench 0026, exact click, 17 clean videos, laptop x86; KIN8 = 0025): KIN9 F1 0.634 vs KIN8 0.727 - REJECTED.
+  Better: 16 0.736 -> 0.837, 11 0.734 -> 0.901. Worse: 00 0.863 -> 0.430, 05 0.204 -> 0.004, 08 0.785 -> 0.690,
+  10 0.345 -> 0.259, 13 0.556 -> 0.340, 15 0.714 -> 0.581, 21 0.956 -> 0.746. Unchanged (click < 16 px, k = 1): 03, 04, 06, 07,
+  09, 17, 20, 24. Hypothesis NOT confirmed: of 05, 10, 15, 16 only 16 gained (+0.10, not +0.2).
+- Why it is not enough (not diagnosed by frames): the scale is fixed at the click while the targets change size (21 shrinks
+  15 -> 10 px and becomes ~7 px in the shrunk frame; 00 38 -> 20; 05 grows 30 -> 75 and is dark), and all pixel constants now
+  act on a coarser grid. The small/ check was not run: `videos/small` is not in the store any more (2026-11-28).
+- KIN9 stays in the code as a rejected version; KIN8 is still the best of the line.
