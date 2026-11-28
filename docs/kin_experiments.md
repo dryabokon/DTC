@@ -285,3 +285,20 @@ is not higher, and the mean is higher on most videos.
   whenever KIN8 follows something else or nothing, then at the moment NCCM goes silent KIN8 is on the target more often, and
   KIN11 gains >= 0.01 F1 over KIN10 pooled with no video losing more than 0.02.
 - Layer: the reference / hold of KIN (not its features). Risk: NCCM itself is wrong in 9 % of its boxes and then drags KIN along.
+
+## E10, E11 results (bench 0027, 17 clean videos, exact click, laptop x86; NCCM and KIN8 = bench 0025)
+
+| | NCCM | KIN8 | KIN10 | KIN11 |
+|---|---|---|---|---|
+| F1 pooled | 0.829 | 0.727 | 0.847 | 0.846 |
+
+- KIN10: ACCEPTED as the first version above NCCM - 0.847, exactly the value computed offline. Never more than 0.004 below
+  NCCM on a video; gains on 04 (0.374 -> 0.479), 13 (0.553 -> 0.621), 20 (0.624 -> 0.920), 24 (0.659 -> 0.868), 21 (0.803 -> 0.855).
+  Price: two trackers per frame. The user decides whether it becomes "the best"; no default is changed.
+- KIN11: REJECTED (rule fixed before the run: no video may lose more than 0.02). Equal to KIN10 pooled, but 04 +0.077 and
+  13 +0.045 against 20 -0.280, 05 -0.035, 08 -0.023, 15 -0.017: where NCCM follows a wrong object it drags KIN8 there,
+  and KIN8 was the one that was right (20). The teacher must be trusted only when it is right - that is the hold decision again.
+- Next lever measured, not built: 63-64 % of the frames NCCM and KIN8 lose begin at an interference (broken frame, camera
+  jerk, flash) or within 1.5 s after it, while 9 % of the target frames lie inside one (`runs/kin_eval/tools/shake_find.py`).
+  `src/exp_steady.py` cuts the label gaps confirmed by such an image event (19 of the 29 gaps of the 17 videos; the other
+  10 are "target not visible", they stay) -> `videos/full_truncated_clean_steady` (27 videos, 44 cuts, 2349 frames).
