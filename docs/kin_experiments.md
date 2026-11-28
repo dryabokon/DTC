@@ -403,3 +403,13 @@ is not higher, and the mean is higher on most videos.
 - Why uneven: the looser rule (3-hit tracks, the brightness-like-ours gate in place of the click statistic) fires more often -
   recall up, precision down; where KIN13 was already right (20, 07, 08) the extra picks are wrong ones. +0.003 pooled is inside
   the noise. KIN14 stays the best. KIN15 / KIN16 stay in the code.
+
+## E14 on the second set (bench 0033, `full_truncated_clean_steady`, exact click, laptop x86) - the gain does NOT repeat
+
+- Pooled F1: KIN8 0.722 -> KIN13 0.740, KIN10 0.848 -> KIN14 0.849 (clean set: 0.727 -> 0.769 and 0.847 -> 0.864).
+- KIN14 vs KIN10 per video: 06 0.820 -> 0.914, 20 0.870 -> 0.732, 15 -0.009, 03 -0.008; the other 13 equal to 3 digits. 04 - the
+  video that carried the whole gain on the clean set (0.479 -> 0.636) - did not move at all here (0.389 -> 0.389): with the four
+  shakes cut out the run takes another path and the rule never switches on.
+- So KIN14's +0.017 is one video on one set. It never loses pooled, but "KIN14 > KIN10" is not established; the honest
+  ranking is KIN14 ~ KIN10 > NCCM (0.849 / 0.848 / 0.826 here, 0.864 / 0.847 / 0.829 on clean). The acceptance in E14 was by the
+  rule on one set - from now on a version is accepted only if the gain shows on BOTH sets.

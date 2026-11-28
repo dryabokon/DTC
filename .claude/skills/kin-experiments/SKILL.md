@@ -67,7 +67,8 @@ The loop is run without asking for each step (user, 2026-11-28): hypothesis into
 bench on the 17 clean videos -> table against the saved baselines -> decision by the rule -> journal -> next hypothesis.
 Baselines: 0025 NCCM 0.829 / KIN8 0.727, 0027 KIN10 0.847 (accepted: NCCM's box, KIN8's while NCCM shows none) / KIN11 0.846
 (rejected), 0031 KIN13 0.769 / KIN14 0.864 (accepted: the one track 2 x brighter than every other is the target; KIN14 = NCCM's
-box, KIN13's while NCCM shows none - the model to beat now), 0029 / 0030 KIN12 0.818 steady / 0.828 clean (rejected: a break detector lifting NCCM's position gate - false
+box, KIN13's while NCCM shows none; but on the steady set, 0033, KIN14 0.849 = KIN10 0.848: the gain was one video (04) on one
+set - accept a version only when the gain shows on BOTH sets, clean and steady), 0032 KIN15 0.777 / KIN16 0.867 (rejected), 0029 / 0030 KIN12 0.818 steady / 0.828 clean (rejected: a break detector lifting NCCM's position gate - false
 alarms cost more than the gate; the whole shake topic holds at most +0.016 for KIN10), 0028 the same three on `full_truncated_clean_steady` (shakes cut out by `src/exp_steady.py`): 0.826 / 0.722 / 0.848.
 Benchmark noise: a mere re-encode moved single videos by up to 0.24 (KIN8) while the pooled F1 moved 0.001-0.005 - a pooled
 difference under ~0.01 is nothing, and a per-video difference needs the same frames (paired) or several clicks.
