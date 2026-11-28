@@ -363,3 +363,16 @@ is not higher, and the mean is higher on most videos.
   KIN14 (NCCM's box, KIN13's while NCCM shows none) > KIN10 (0.847) by >= 0.01.
 - Rule fixed before the run: KIN13 accepted if pooled >= KIN8 + 0.02; KIN14 accepted if pooled >= KIN10 + 0.01. Per-video numbers
   are reported, not decided on (one click on a video is noise, E12).
+- Result (bench 0031, 17 clean videos, exact click, laptop x86; baselines 0025 / 0027): BOTH ACCEPTED by the rule.
+
+| pooled | NCCM | KIN8 | KIN13 | KIN10 | KIN14 |
+|---|---|---|---|---|---|
+| F1 | 0.829 | 0.727 | 0.769 | 0.847 | 0.864 |
+| precision | 0.912 | 0.802 | 0.837 | 0.873 | 0.886 |
+| recall | 0.759 | 0.664 | 0.711 | 0.822 | 0.842 |
+
+  KIN13 vs KIN8: 04 0.248 -> 0.604, 11 0.734 -> 0.846, 20 0.910 -> 0.959, 03 / 06 / 21 +0.01-0.02, 00 0.863 -> 0.843; the other 10
+  videos equal to 3 digits (the rule did not fire - so the difference is not run-to-run noise). KIN14 vs KIN10: 04 0.479 -> 0.636,
+  20 0.920 -> 0.968, 06 0.877 -> 0.908; worst loss 0.003 (03, 09). Precision went up with recall. Time per frame 15.6 / 22.4 ms.
+- What it does not touch: 05, 10 (KIN's 2-5 peaks on a large target, 0.20 / 0.35), 13 (0.62), 15. The gain is mostly one video (04),
+  i.e. one kind of scene: a fast camera slew over a clear sky. The user decides whether KIN14 becomes "the best".
