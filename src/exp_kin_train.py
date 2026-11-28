@@ -26,7 +26,7 @@ STRIDE = 6                           # points between windows (12 frames)
 NEAR = 6.0                           # decision moment: another candidate starts within NEAR x the target's size
 AGES = (0, 12, 36, 72, 144)          # frames: the target's reference also ends this long before the window - live, after a loss,
                                      # the profile is seconds old; a model that only saw fresh ones rejects everybody (113(933))
-DEV_SMALL = ('29.10.26', '50_2026_03_24', 'launch_2', '113(933)', 'launch_8')
+DEV_SMALL = ('29.10.26', '50_2026_03_24', '21', '113(933)', '24')
 HOLDOUT_1 = ('10_2026_01_12', '12_2025_12_31', '12_2026-08-27', '13_2026-09-02', '14_2026_03_20')                 # small targets
 HOLDOUT_2 = ('0000167', '115(912)', '17_2026_05_18', '20_2026_01_12_01_09', '3_2025_12_27', 'obj_1-10s')          # the rest
 

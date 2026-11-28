@@ -4,7 +4,7 @@
 #   truth: synth -> <video>.objects.jsonl (target / crosser / ghost / twin / static ...); real -> the GT box (target / other)
 # Output: runs/profiles/profiles.json (all videos; the page reads it) + one json per video.
 #
-#   python src/exp_kin_profiles.py synth/synth_small_04_crossings small/small_03_launch_2 ...
+#   python src/exp_kin_profiles.py synth/synth_small_04_crossings small/small_03_21 ...
 import argparse
 import base64
 import collections

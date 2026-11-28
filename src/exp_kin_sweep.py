@@ -10,8 +10,8 @@ from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEV = ['full_truncated/113(933)_2026-08-12_3й_Пуск_ПРОМАХ_ПЛАТФОРМА 5 метрів', 'full_truncated/29.10.26_11-58-02',
-       'full_truncated/50_2026_03_24_13_23_Ураження_12сек', 'full_truncated/launch_2', 'full_truncated/launch_8',
+DEV = ['full_truncated/04', 'full_truncated/17',
+       'full_truncated/20', 'full_truncated/21', 'full_truncated/24',
        'synth/synth_small_04_crossings']
 GRID = {'PICK_T': [-1.0, 0.0, 1.0], 'PICK_M': [0.5, 1.5], 'DROP_T': [-2.0, -4.0]}
 

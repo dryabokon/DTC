@@ -35,7 +35,7 @@ REF = 24                             # points of target history (48 frames = 2 s
 NEAR = 6.0                           # decision moment: another candidate starts within NEAR x the target's size of it
 ABS = ['speed', 'rel_speed', 'abs_turn', 'straight', 'accel', 'amp', 'size']
 REL = ['d_amp', 'd_size', 'd_speed', 'd_turn', 'd_straight', 'd_pos', 'gap']
-GROUP = {'small_01': '29.10.26_11-58-02', 'small_02': '50_2026_03_24_13_23', 'small_03': 'launch_2'}
+GROUP = {'small_01': '17', 'small_02': '50_2026_03_24_13_23', 'small_03': '21'}
 
 
 # ----------------------------------------------------------------------------------------------------------------------
