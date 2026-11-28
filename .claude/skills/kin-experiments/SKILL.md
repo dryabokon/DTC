@@ -27,7 +27,7 @@ setup before a 15-minute run.
 
 **4. Shake on the DEV videos only**: `dtc shake --models KIN<n> --seqs small/` (3 x 4 starts x 8 clicks, ~10 min with 14
 processes). Do NOT re-run an unchanged baseline: compare with its saved `runs/shake/NNNN/summary.json` (clicks are the same
-in every run since 3c693bb; KIN1 = runs/shake/0003). Ask the user before re-running one. Add `full_truncated/113(933)...` / `launch_8` (dev-small) when the change targets losses.
+in every run since 3c693bb; KIN1 = runs/shake/0003). Ask the user before re-running one. Add `full_truncated/113(933)...` / `24` (dev-small) when the change targets losses.
 Never the holdouts (`exp_kin_train.HOLDOUT_1/2`): they were used once (2026-11-27) and are spent; a new exam needs new
 labelled videos. Results: `runs/shake/NNNN/` (index.html: Overview / By start / By click).
 
@@ -44,6 +44,17 @@ split by "look-alike near". ONE model per run (~8 min with 14 processes; several
 Saved: KIN1 `runs/gaps/0001/trials_KIN1.jsonl`, KIN6 `0002`, KIN8 `0003` - do not re-run them. The stand shows what shake
 cannot (3 videos = a handful of real events), but it has no HUD-under-the-target case: a gain seen only in shake on one
 video rests on one event - say so.
+
+**4c. Wide set = the dev set now** (user, 2026-11-28: no train / test split yet; `videos/small` is no longer in the store, so
+`dtc shake --seqs small/` and the gap stand cannot be re-run - their saved numbers stay as history). Run the 17 videos of the
+`hits` preset WITHOUT HUD, exact click: `dtc local start --ui_port 8519` (never the user's 8509), then `dtc bench run --local
+--models KIN<n> --seqs full_truncated_clean/00,full_truncated_clean/03,... --objects 3 --min-size 8 --no-shake`, `dtc local stop`
+(~6 min per model). Baselines, do not re-run: `runs/bench_x86/0025` KIN8 0.727, NCCM 0.829; `0026` KIN9 0.634 (rejected).
+The exact click is enough on 17 videos: with the 12-click shake (run 0024, 2 h 50 min) the winner changed on 1 video of 17 and
+the gap between models moved 0.215 -> 0.181; spread between videos (sd 0.15-0.27) is 2-3 x the spread between clicks (0.09).
+One click on ONE video is noise up to +-0.05 (max seen 0.23) - compare the set, not a video. NCCM is the model to beat.
+`full_truncated` itself has the HUD (range scale, numbers, labels): KIN sat on it in 13 % of all target frames. The clean
+copy is made by `python src/exp_hud_clean.py` (report with source | clean | erased sheets in `runs/hud_clean/<folder>/`).
 
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
@@ -66,6 +77,16 @@ Prefer few-parameter rules and a reference taken from the target itself at the c
 AUC over all windows is inflated by easy far clutter; what matters is top-1 at decision moments (0.88 with an oracle
 reference), and one wrong decision costs hundreds of frames (0.9 per decision ^ 5 decisions ~ 0.6 per video).
 
+**What the wide set showed (2026-11-28)**: the 3 small videos were crops of 17, 20, 21 - exactly the videos where KIN8 beats
+NCCM; eight hand-tuned versions fitted three videos. Measure a guess before telling it: of three causes named from frames
+for 05 / 10 / 15 / 16, the detector measurement (`det_on_target.py`) refuted two. Known causes, in the order found: HUD (fixed
+by the clean copy, not by the tracker); 2-5 detector peaks on a target of 25-46 px (KIN9's fixed shrink did not fix it: the
+targets change size); 81 % of the lost frames start without a gap or jerk (holding, not the choice).
+Features (`feat_top1.py`, KIN8's tracks as candidates, oracle reference, leave-one-video-out, ~10 candidates, chance 0.25) -
+top-1 with the reference 1 s / 3 s before: motion 0.57 / 0.52, profile (motion + brightness + size) 0.78 / 0.75, patch NCC
+alone 0.77 / 0.70, profile + patch 0.86 / 0.79, + position 0.90 / 0.81; with a look-alike near at best 0.73 / 0.57. No feature
+set makes a one-shot choice reliable: prefer holding frame to frame and evidence summed over time to a better one-shot rule.
+
 **Fast iteration** (when only the choice logic changes, not the detector / tracker): a cache of the candidates (tracks and
 their per-frame features) replayed with the new choice logic takes seconds instead of minutes - build it before a series of
 selector-only hypotheses. Detector / tracker changes always need the full shake.
@@ -75,6 +96,10 @@ candidate distances per frame, why.py why the profile does not learn, frames.py 
 feature set at decision moments; hold.py click every N frames and classify the first loss, accepts flag overrides like
 `KIN6:reach_px=0`; trace.py per-frame state, distance to GT, nearest tracks; tgt.py follow the target track; who.py life of
 given track ids; polarity.py target fades; scene_look.py look-alikes from the gap stand's scene cache). Args in their headers.
+For a bench run (they read its frames.csv / results.json): bench_losses.py (misses by class hit / near / far / none and loss
+episodes), bench_stuck.py (box on a fixed place of the image = HUD), bench_timeline.py (runs of hit / miss of one video),
+bench_crops.py (zoomed frames, GT green, box red), det_on_target.py (does the detector see the target, how many peaks on it),
+feat_top1.py (top-1 by feature set at decision moments; `collect` ~11 min for 17 videos, `report` seconds).
 `src/exp_gaps.py` (gap benchmark), `src/exp_shake.py` (shake), `src/exp_kin_eval.py` (one video, which object the box was on, events),
 `src/exp_kin_train.py` (selector training, by-rule split), `src/exp_kin_profiles.py` + `exp_kin_classify.py` (profiles,
 separability), skill `synth-small` (synthetic videos, data sets).

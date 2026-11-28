@@ -33,6 +33,7 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 - `src/utils_bench.py`, `src/bench_worker.py`, `src/bench_render.py` — the SOT benchmark (method in their docstrings).
 - `src/utils_label.py`, `src/static/label.js` — the Label tab: one object per frame, operator + tracker -> `<video>.gt.jsonl` next to the video.
 - `src/utils_sources.py` — the video store `videos/` and its rules, what `--source` accepts (aliases, store names, cameras, URLs).
+- `src/exp_hud_clean.py` — a copy of a store folder without the HUD (`videos/full_truncated` -> `videos/full_truncated_clean`), method in its docstring.
 - `harness/` — `pi_app.py` (Pi control), `suites.py` (tests and `LIMITS`), `bench.py`, `datasets.py`; `infrastructure/pi.py`
   (find / sync / run on the Pi).
 
@@ -90,5 +91,5 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 | `add-dataset` | turn frames + Anti-UAV json or MOT data into a source with ground truth; screen many sequences fast |
 | `known-issues` | the gotchas that already cost time (shell quoting, pkill, VPN, clock, idle pause, ...) |
 | `unreal-rtsp` | use the Unreal game Night427 (packaged build on the PC) as an RTSP source `rtsp://<PC>:8554/stream` for the Pi |
-| `kin-experiments` | try an idea on KIN: diagnosis, hypothesis, new model name, smoke, `dtc shake` on dev, gap benchmark `src/exp_gaps.py`, decision rule, journal `docs/kin_experiments.md` |
+| `kin-experiments` | try an idea on KIN: diagnosis, hypothesis, new model name, smoke, `dtc shake` on dev, gap benchmark `src/exp_gaps.py`, the wide set without HUD (`full_truncated_clean`), decision rule, journal `docs/kin_experiments.md` |
 | `synth-small` | synthetic small-object videos (noise gap, look-alikes, crossings) with exact GT; the KIN tracker; which object a box was on |
