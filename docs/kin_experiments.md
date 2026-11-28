@@ -395,3 +395,11 @@ is not higher, and the mean is higher on most videos.
   (statistic 38 %), on the clear sky later it is 2-4 x brighter than anything. KIN15 replaces the statistic by "the dominant
   object is 0.4-2.5 x as bright as the target last was while tracked" (a click on a dim object among bright ones still never
   triggers it: the bright one is too bright).
+- Result (bench 0032, 17 clean videos, exact click, laptop x86): BOTH REJECTED by the rule, by a hair. Pooled F1 KIN13 0.769 ->
+  KIN15 0.777 (needed 0.779; precision 0.837 -> 0.832, recall 0.711 -> 0.729); KIN14 0.864 -> KIN16 0.867 (needed 0.869; precision
+  0.886 -> 0.883, recall 0.842 -> 0.852). KIN16 up: 04 0.636 -> 0.675, 13 0.621 -> 0.666, 15 0.900 -> 0.925, 03 +0.011; down: 20
+  0.968 -> 0.912, 07 0.889 -> 0.859, 06 0.908 -> 0.889, 08 0.938 -> 0.923. 05 and 10 did not move at all - the several peaks on
+  a large target are not what keeps KIN off them (hypothesis wrong there).
+- Why uneven: the looser rule (3-hit tracks, the brightness-like-ours gate in place of the click statistic) fires more often -
+  recall up, precision down; where KIN13 was already right (20, 07, 08) the extra picks are wrong ones. +0.003 pooled is inside
+  the noise. KIN14 stays the best. KIN15 / KIN16 stay in the code.
