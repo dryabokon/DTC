@@ -376,3 +376,22 @@ is not higher, and the mean is higher on most videos.
   20 0.920 -> 0.968, 06 0.877 -> 0.908; worst loss 0.003 (03, 09). Precision went up with recall. Time per frame 15.6 / 22.4 ms.
 - What it does not touch: 05, 10 (KIN's 2-5 peaks on a large target, 0.20 / 0.35), 13 (0.62), 15. The gain is mostly one video (04),
   i.e. one kind of scene: a fast camera slew over a clear sky. The user decides whether KIN14 becomes "the best".
+- Correction to the diagnosis above: "70 of 70" was a counting error (events where the brightest candidate led by 2 x but
+  was not the target were dropped). Right: the rule fires in 85 lost events and is on the target in 70 (0.82; the 15 wrong are
+  events where the target is not among the candidates at all); while tracking 1055 of 1098 (0.96). Bench 0031 stands.
+
+## E15 - KIN15 / KIN16: brightness compared between objects, not tracks (2026-11-28)
+
+- Diagnosis (`runs/kin_eval/tools/kin_peek.py`, KIN13 on 04, frames 100-650 where KIN14 still shows nothing on ~500 frames): the
+  target is 14-30 px there and carries 2-4 tracks at once, all within 10 px of the truth and equally bright (E9's several
+  peaks). None is twice as bright as every other, and they are too short-lived for MIN_OBS (hits 3-10).
+- Measured on the decision data set: tracks within 24 px of the brightest counted as one object, lead 2 x - lost events:
+  fires 134 (was 85), on the target 112 (was 70), precision 0.84 (0.82); while tracking 1389 fires, 1310 on the target.
+- Hypothesis: KIN15 = KIN13 with dom_r 24 px (tracks of >= 3 hits take part, the same place must dominate 6 frames, the pick
+  is the longest-lived track of the group) gains on 04 and on the large targets (05, 10); KIN16 = NCCM + KIN15.
+- Rule fixed before the run: KIN15 accepted if pooled >= KIN13 (0.769) + 0.01; KIN16 accepted if pooled >= KIN14 (0.864) + 0.005.
+- Added before the run (same hypothesis, found on the first try on 04: 827 hits vs KIN13's 819): the switch "the target was the
+  brightest in 80 % of the trusted frames" keeps the rule off in 04 - at the click the clouds are brighter than the target
+  (statistic 38 %), on the clear sky later it is 2-4 x brighter than anything. KIN15 replaces the statistic by "the dominant
+  object is 0.4-2.5 x as bright as the target last was while tracked" (a click on a dim object among bright ones still never
+  triggers it: the bright one is too bright).

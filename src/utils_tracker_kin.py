@@ -107,7 +107,13 @@ KIN_MODELS = {'KIN1': {'label': 'KIN1: blobs + motion profiles, hand-made choice
               # 70 of 70 lost events, 1055 of 1056 while tracking (the learned score picks right in 55 %)
               'KIN13': {'label': 'KIN13: KIN8 + the one track twice as bright as every other is the target (if the clicked target was the brightest)',
                         'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True,
-                        'alibi': True, 'dominant': 2.0}}
+                        'alibi': True, 'dominant': 2.0},
+              # E15: on a target of 14-30 px (04, frames 100-650) 2-4 tracks sit on the one object (the detector's several peaks),
+              # equally bright - none is "twice as bright as every other" and none lives to MIN_OBS. Brightness is compared
+              # between OBJECTS: tracks within dom_r px of the brightest one are the same object
+              'KIN15': {'label': 'KIN15: KIN13 with brightness compared between objects (tracks within 24 px of the brightest are one object)',
+                        'pi_ms': 15, 'learned': False, 'target_first': True, 'freeze_ratio': 0.6, 'reach_px': 12.0, 'yield_owned': True,
+                        'alibi': True, 'dominant': 2.0, 'dom_r': 24.0, 'dom_hits': CONFIRM, 'dom_n': 6, 'dom_like': (0.4, 2.5)}}
 # How the target's profile learns (KIN1 / KIN2 values; a version overrides them in KIN_MODELS):
 LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this many frames (its velocity samples are from real updates)
                   'weak_close': 0.0,      # a partner closer than CLOSE_PX does not block learning if weaker than this x the target
@@ -127,10 +133,16 @@ LEARN_DEFAULTS = {'learn_miss': 0,        # the target may have coasted this man
                   'dominant': 0.0,            # KIN13: a track this x brighter than every other for DOM_N frames is taken as the target
                                               # (lost: picked; tracking another: switched to) - only when the tracked target itself
                                               # was the brightest in DOM_SHARE of at least DOM_MIN trusted frames (0: never)
+                  'dom_r': 0.0,               # KIN15: tracks this close to the brightest one are the same object (0: every track is one)
+                  'dom_hits': MIN_OBS,        # frames a track needs to take part in the brightness comparison
+                  'dom_like': None,           # KIN15: (lo, hi) - instead of the 'was the brightest' statistic the dominant object must be
+                                              # lo..hi x as bright as the target last was while tracked (04: clouds are brighter than the
+                                              # target at the click, the statistic is 38 % and the rule stays off on the clear sky after)
+                  'dom_n': 3,                 # frames in a row the same track (KIN15: the same place) must dominate
                   'one_blob_px': 0.0}         # KIN9: a click with a side of ONE_BLOB_FROM px or more -> everything runs on the frame
                                               # shrunk so that this side is one_blob_px (0: never; smaller clicks: as KIN8, exactly)
 ONE_BLOB_FROM = 16.0
-DOM_N, DOM_MIN, DOM_SHARE = 3, 24, 0.8
+DOM_MIN, DOM_SHARE = 24, 0.8
 ALIBI_N, ALIBI_PX = 12, 2 * CLOSE_PX  # frames a track was seen together with the target, at least this far from it
 FIXED_N = 16                         # a peak on the same pixel (+-1) for this many frames more than it was absent = a fixed place (HUD)
 FIXED_AMP = 0.7                      # the target takes a blob on a fixed place only if it is this x as bright as the target was
@@ -354,6 +366,7 @@ class Kin:
         self.amp_prof = collections.deque(maxlen=int(10 * self.fps))
         self.lost_at, self.last_pos, self.last_v, self.picked_at = None, (cx, cy), (0.0, 0.0), None
         self.rival = (None, 0)                                         # (track id, frames in a row it fits better)
+        self.dom_amp = None                                            # KIN15: the target's brightness while it was last tracked (trusted)
         self.lead, self.dom = (None, 0), [0, 0]                        # KIN13: (dominant track id, frames in a row), [target was the brightest, of]
         self.broken = 0                                                # broken frames in a row
         self.thist = collections.deque(maxlen=4 * SEL_REF)             # the target's history rows (reference for the selector)
@@ -573,17 +586,37 @@ class Kin:
         """KIN13. The track that may be taken as the target because it is `dominant` x brighter than every other one for DOM_N
         frames, or None. `target` (the trusted target track, when there is one) feeds the statistic that switches the rule
         on: it applies only to a target that was the brightest thing in the frame while it was tracked."""
-        c = sorted((t for t in self.tracks.values() if t.miss == 0 and t.hits >= MIN_OBS and not self._on_fixed(*t.pos)), key=lambda t: -t.amp)
+        L = self.learn
+        R = L['dom_r']
+        c = sorted((t for t in self.tracks.values() if t.miss == 0 and t.hits >= L['dom_hits'] and not self._on_fixed(*t.pos)), key=lambda t: -t.amp)
+        near = lambda t, p: R > 0 and np.hypot(t.pos[0] - p[0], t.pos[1] - p[1]) <= R
         if target is not None and c:
-            self.dom[0] += c[0].id == target.id
+            self.dom[0] += c[0].id == target.id or near(target, c[0].pos)
             self.dom[1] += 1
-        if not c or (len(c) > 1 and c[0].amp < self.learn['dominant'] * c[1].amp):
+            self.dom_amp = target.amp
+        rest = [t for t in c[1:] if not near(t, c[0].pos)]
+        if not c or (rest and c[0].amp < L['dominant'] * rest[0].amp):
             self.lead = (None, 0)
             return None
-        self.lead = (c[0].id, self.lead[1] + 1 if self.lead[0] == c[0].id else 1)
-        if self.lead[1] < DOM_N or self.dom[1] < DOM_MIN or self.dom[0] < DOM_SHARE * self.dom[1] or c[0].id in self.alibi:
+        if R > 0:                                           # the same PLACE dominates: the brightest of the tracks on one object changes
+            same = self.lead[0] is not None and near(c[0], self.lead[0])
+            self.lead = (c[0].pos, self.lead[1] + 1 if same else 1)
+        else:
+            self.lead = (c[0].id, self.lead[1] + 1 if self.lead[0] == c[0].id else 1)
+        if self.lead[1] < L['dom_n']:
             return None
-        return c[0]
+        if L['dom_like']:
+            if not self.dom_amp or not L['dom_like'][0] * self.dom_amp <= c[0].amp <= L['dom_like'][1] * self.dom_amp:
+                return None
+        elif self.dom[1] < DOM_MIN or self.dom[0] < DOM_SHARE * self.dom[1]:
+            return None
+        if R <= 0:
+            return None if c[0].id in self.alibi else c[0]
+        cur = self.tracks.get(self.target) if self.state == 'track' else None
+        if cur is not None and cur.miss <= SHOW_MISS and near(cur, c[0].pos):
+            return cur                                      # ours is one of the tracks on the dominant object
+        grp = [t for t in c if (t is c[0] or near(t, c[0].pos)) and t.id not in self.alibi]
+        return max(grp, key=lambda t: t.hits) if grp else None
 
     def _alibi(self):
         """Who cannot be the target. Until the first loss the target track IS the clicked object, so

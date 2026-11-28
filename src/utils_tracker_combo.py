@@ -29,7 +29,9 @@ COMBO_MODELS = {'KIN10': {'label': "KIN10: NCCM, and KIN8's box while NCCM shows
                 'KIN12': {'label': 'KIN12: KIN10 + after a break of the image NCCM searches the whole frame at once', 'pi_ms': 110,
                           'main': 'NCCM', 'aid': 'KIN8', 'teach': False, 'breaks': True},
                 'KIN14': {'label': "KIN14: KIN10 with KIN13 in place of KIN8 (NCCM's box, KIN13's while NCCM shows none)", 'pi_ms': 110,
-                          'main': 'NCCM', 'aid': 'KIN13', 'teach': False}}
+                          'main': 'NCCM', 'aid': 'KIN13', 'teach': False},
+                'KIN16': {'label': "KIN16: KIN14 with KIN15 in place of KIN13 (NCCM's box, KIN15's while NCCM shows none)", 'pi_ms': 110,
+                          'main': 'NCCM', 'aid': 'KIN15', 'teach': False}}
 TEACH_AFTER = 12                     # frames in a row NCCM must have shown a box before it corrects KIN
 BREAK_CORR, BREAK_JERK, BREAK_RESP = 0.5, 20.0, 0.15     # as src/exp_steady.image_events: 'broken' and 'jerk' (frames at 1/4 size)
 # ----------------------------------------------------------------------------------------------------------------------
