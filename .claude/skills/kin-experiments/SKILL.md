@@ -73,6 +73,11 @@ alarms cost more than the gate; the whole shake topic holds at most +0.016 for K
 Benchmark noise: a mere re-encode moved single videos by up to 0.24 (KIN8) while the pooled F1 moved 0.001-0.005 - a pooled
 difference under ~0.01 is nothing, and a per-video difference needs the same frames (paired) or several clicks.
 
+**Main set since 2026-11-28 (user): `videos/full_truncated_clean`, 21 videos** - 04, 12, 18, 22, 25, 26 ("not relevant") were moved to
+`runs/excluded_videos/full_truncated_clean/`. Benchmark = 16 videos: 00 03 05 06 07 08 09 10 11 13 15 16 17 20 21 24, exact click. Baselines on
+these 16 (from 0025 / 0027 / 0031): NCCM 0.861, KIN8 0.774, KIN13 0.785, KIN10 0.882, KIN14 0.885. steady2 below is kept but is not the
+main set: its cuts gave +0.001 (KIN14 0.886, bench 0036).
+
 **4e. The second set: `videos/full_truncated_clean_steady2`** (user, 2026-11-28; replaces the automatic `..._steady`). 21 videos, the
 cuts and the dropped videos chosen by the user by eye: `src/configs/steady2.json`, built by `python src/exp_steady.py --plan
 src/configs/steady2.json` (untouched videos are copied byte for byte). Benchmark on it: the 16 videos 00 03 05 06 07 08 09 10 11
