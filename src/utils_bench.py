@@ -30,6 +30,7 @@ import numpy as np
 import utils_platform
 import utils_sources
 import utils_tracker_kin
+import utils_tracker_combo
 import utils_tracker_reacq
 import utils_tracker_sot
 # ----------------------------------------------------------------------------------------------------------------------
@@ -64,12 +65,15 @@ def bench_models():
     out = {m: {'label': v['label'], 'pi_ms': v['pi_ms'], 'base': m} for m, v in utils_tracker_sot.SOT_MODELS.items()}
     out.update({m: {'label': v['label'], 'pi_ms': v['pi_ms'], 'base': 'NANO'} for m, v in utils_tracker_reacq.REACQ_MODELS.items()})
     out.update({m: {'label': v['label'], 'pi_ms': v['pi_ms'], 'base': 'NANO'} for m, v in utils_tracker_kin.KIN_MODELS.items()})  # needs no weights
+    out.update({m: {'label': v['label'], 'pi_ms': v['pi_ms'], 'base': 'NANO'} for m, v in utils_tracker_combo.COMBO_MODELS.items()})
     return out
 # ----------------------------------------------------------------------------------------------------------------------
 def make_tracker(model, models_dir, fps=25.0):
     """The tracker of one benchmark model: Tracker_SOT as the app runs it, or a re-acquisition one (needs the video's fps)."""
     if model in utils_tracker_reacq.REACQ_MODELS:
         return utils_tracker_reacq.Reacq(model, models_dir, fps)
+    if model in utils_tracker_combo.COMBO_MODELS:
+        return utils_tracker_combo.Combo(model, models_dir, fps)
     if model in utils_tracker_kin.KIN_MODELS or model in utils_tracker_kin.KIN_ALIASES:
         return utils_tracker_kin.Kin(model, models_dir, fps)
     return utils_tracker_sot.Tracker_SOT(model=model, models_dir=models_dir)

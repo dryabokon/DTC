@@ -256,3 +256,32 @@ is not higher, and the mean is higher on most videos.
   15 -> 10 px and becomes ~7 px in the shrunk frame; 00 38 -> 20; 05 grows 30 -> 75 and is dark), and all pixel constants now
   act on a coarser grid. The small/ check was not run: `videos/small` is not in the store any more (2026-11-28).
 - KIN9 stays in the code as a rejected version; KIN8 is still the best of the line.
+
+## Decision data set and what it changed (2026-11-28)
+
+- `src/exp_kin_decisions.py` -> `runs/kin_decisions/0001` (KIN8, 17 clean videos, 2576 events, 17118 candidate rows; report.html).
+  Out-of-video: per-candidate ROC AUC 0.87 is position (0.88 alone; profile = motion + look 0.60; near negatives 0.68).
+  Acquire top-1 0.55 (oracle reference 0.68), switch 0.18 of the good ones at 5 % bad (oracle 0.67), hold: 0.31 of the wrong
+  tracks caught at 5 % false alarms. The followed track is off the target in 17 % of the followed events: 44 % of those begin
+  with a wrong pick after a loss (21 runs, 2 s each = the probation), 43 % with a drift of the same track (72 short runs),
+  13 % with a switch (`runs/kin_eval/tools/dec_offruns.py`).
+- Refuted offline (`dec_accum.py`): averaging a candidate's score over 0.5-4 s does not help (acquire 0.55 -> 0.53-0.55,
+  switch 0.17 -> 0.21): the errors are correlated in time. No version was made for it.
+- The lever is the reference (own 0.18 vs true 0.67 on the switch decision), i.e. something that keeps KIN on the right object.
+
+## E10 - KIN10: NCCM, and KIN8's box while NCCM shows none (2026-11-28)
+
+- Why: on the clean set NCCM is precise but silent (precision 0.912, recall 0.759), KIN8 hits on 8 % of the target frames where
+  NCCM does not (both hit 58 %, only NCCM 18 %, neither 16 %). The two do not interact in this rule, so its score follows
+  exactly from run 0025 (`runs/kin_eval/tools/bench_combine.py`): F1 0.847 (precision 0.873, recall 0.822), mean over videos
+  0.853 vs NCCM 0.804; the opposite order (KIN8 first) 0.785; per-frame oracle 0.895.
+- Hypothesis: KIN10 scores F1 0.847 +- 0.005 on the 17 clean videos, exact click (a check of the implementation; the gain
+  itself is already known), i.e. +0.018 over NCCM pooled and +0.05 as the mean over videos.
+- Version: `src/utils_tracker_combo.py`, model KIN10 (both trackers run on every frame: time = NCCM + KIN8).
+
+## E11 - KIN11: KIN10 + NCCM keeps KIN8 on the same object (2026-11-28)
+
+- Hypothesis: if, while NCCM has followed the target for >= 12 frames, KIN8's target is moved to its track inside NCCM's box
+  whenever KIN8 follows something else or nothing, then at the moment NCCM goes silent KIN8 is on the target more often, and
+  KIN11 gains >= 0.01 F1 over KIN10 pooled with no video losing more than 0.02.
+- Layer: the reference / hold of KIN (not its features). Risk: NCCM itself is wrong in 9 % of its boxes and then drags KIN along.
