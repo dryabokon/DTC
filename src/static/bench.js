@@ -448,10 +448,10 @@
     }
 
     function videoRow(id, seq, rows, tl, n, clipName) {
-        // one video: the clip in the left column, recall Gantt over precision Gantt in the right one (same objects in the same rows)
+        // one video: the clip on top, recall Gantt over precision Gantt under it, all at the card's width (same objects in the same rows)
         const row = el('div', 'videoRow'), card = $('r_viewer');
         const full = (card ? card.clientWidth - 2 * 16 : $('r_detail').clientWidth || 1000) - 4;       // 16 = the card's padding
-        const colW = Math.max(320, full >= 900 ? Math.floor((full - 20) / 2) : full);
+        const colW = Math.max(320, full);
         const colR = {c: TL.caught, m: TL.missed}, colP = {g: TL.onTarget, f: TL.falseBox};
         // the two Gantts share the frame axis: only the lower one (precision) has its numbers
         const stack = el('div', 'ganttStack', ganttCanvas('recall', rows, tl, n, 'recall', colR, colW, true, false),

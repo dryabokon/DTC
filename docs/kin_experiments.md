@@ -425,3 +425,63 @@ is not higher, and the mean is higher on most videos.
   (no re-encode noise any more). The step from 0.864 to 0.885 is 04 leaving the set, not the cuts.
 - Same 16 videos, clean set, earlier runs: KIN10 0.882, NCCM 0.861, KIN13 0.785, KIN8 0.774. Weakest for KIN14: 13 (0.62), 05 (0.78),
   03 (0.81), 11 (0.83).
+
+## E16 - the videos played backwards: does the tracker age, or are the late frames hard? (2026-11-28, the user's idea; bench 0038, exact click, laptop x86)
+
+- Observation (KIN14, 0031, 16 videos): new losses per 1000 held frames by fifth of the clip 1.0 / 6.1 / 5.4 / 13.6 / 24.1 - the rate
+  itself grows, not only the accumulated misses. Two readings: the reference of the click ages, or the late frames are hard.
+- Test, not a version: `videos/full_truncated_clean_rev` (the 16 videos and labels reversed, `runs/kin_eval/tools/reverse_set.py`),
+  KIN14 on it. Pooled F1 0.779 against 0.885 forward (precision 0.794, recall 0.766).
+- By fifth of the ORIGINAL video, new losses per 1000 held frames: forward 1.0 / 6.1 / 5.4 / 13.6 / 24.1, reversed 10.8 / 19.8 / 44.7 /
+  25.1 / 15.9. The original last fifth costs 15.9 with a tracker fresh from the click (24.1 with an aged one; a fresh tracker on the
+  original first fifth: 1.0). "Loss starts" include flicker of an already wrong tracker - an upper bound.
+- Per video (misses along the original video, 10 parts): in 03 06 09 11 15 17 20 21 the reversed tracker misses in the same zone as
+  the forward one (original parts 5-9) and then works cleanly on the original beginning although it is old by then - no ageing.
+  In 10, 16, 24 (and 00 in part) a click on the late frames is lost within 2-30 % of the clip and never comes back (F1 0.92 -> 0.23,
+  0.97 -> 0.55, 0.87 -> 0.39, 0.98 -> 0.71); 05 and 13 are lost once in the middle and stay lost in both directions.
+- Target size from the labels does not explain the hard zone: last / first fifth median 1.04, grew in 4, shrank in 3 of 16.
+- Decision: "the tracker ages" is rejected as the main cause; tuning on reversed videos is not started. What is left: (1) what is
+  on the frames of the hard zone, (2) a loss is not undone - 5 of 16 reversed videos never return to the target.
+
+## E17 - where KIN14's F1 is lost, and the backward check as a sign of a wrong box (2026-11-28; runs 0031 forward, 0038 / 0039 reversed, laptop x86)
+
+- Split of the missed target frames (`runs/kin_eval/tools/loss_split.py`; near = box centre within 1.5 target sizes but no hit, far =
+  box on another place, none = no box), forward / reversed: near 26 % / 31 %, far 37 % / 36 %, none 36 % / 32 %. No class dominates.
+  Whose box on the near + far frames: NCCM 76 % / 79 %, KIN13 the rest. F1 if one class became hits, forward: far 0.932, near 0.918,
+  none 0.910 (from 0.885); reversed: 0.866 / 0.854 / 0.825 (from 0.779).
+- Episodes of >= 1 s, forward: 23 on 16 videos (none 11, far 8, near 4; median 27-77 frames, longest 140); 417 missed frames (23 %)
+  are flicker shorter than 1 s. Reversed: 37 episodes, 767 frames of flicker. A cause named from 23 episodes of three kinds is thin.
+- The sign (`fb_check.py`): a fresh NANO from KIN14's box at t, run 24 frames backwards, compared with KIN14's own box at t-24
+  (error in target sizes; no ground truth in the sign). Both directions, 57 far stretches: at 5 % alarms on steady hits (threshold
+  0.32) it catches 71 % of the moments in the first second of a far stretch and 82.5 % of the stretches - the preset bar (>= 70 % at
+  <= 5 %) is met by the letter. What the letter hides: it fires on 49 % of the moments in the first second after a correct RETURN
+  to the target (it sees a change of object, not a wrong object), it is blind deeper than 2 s into a far stretch (median error
+  0.25), and 5 % of ~1060 checks on good frames = ~53 false alarms against ~19 caught stretches forward.
+- Decision: no version on this sign as it is. Open: the near class (flicker, mostly NCCM's box beside a small target); the click
+  on a hard frame (reversed 10 / 16 / 24: lost within 30 % of the clip, F1 0.92 -> 0.23, 0.97 -> 0.55, 0.87 -> 0.39).
+
+## E18 - a heavy off-the-shelf tracker as it is: SAMURAI (SAM 2.1, no training) (2026-11-29; tasks of bench 0031, 16 clean videos, exact click, laptop RTX 3080)
+- Why: KIN tuning stalled at 0.885 and NCCM + KIN13 both miss the target on 10.1 % of the frames; the field machine has a GPU.
+- Tool `runs/kin_eval/tools/ext_samurai.py` (own venv `runs/ext/venv_sam`, torch 2.5.1; frames decoded on demand - SAM 2's loader
+  holds the clip as 12.6 MB a frame and two parallel runs took all the RAM).
+- Pooled F1: SAMURAI base_plus 0.870 (P 0.863, R 0.877, 6.5 fps), large 0.772 (4.3 fps), KIN14 0.885.
+- base_plus wins on 03 (+0.18), 13 (+0.20), 05, 15, 17; loses on 24 (-0.41), 06, 16, 11, 21. large: at the click it segments a
+  neighbour object, not the 10 px target (09: 0.055, 15: 0.000, 24: 0.478) - a bigger model is not safer on tiny targets.
+- Oracle pair KIN14 + base_plus: F1 0.953; frames with the target that neither hits: 4.4 % (NCCM + KIN13: 10.1 %).
+- Decision: not real time on the laptop, the pair needs a judge anyway -> dropped from the plan; the detector line (E19) goes first.
+
+## E19 - a target detector trained on our labels, and the pair KIN14 + detector (2026-11-29, laptop RTX 3080)
+- Hypothesis: a detector that knows the target confirms / corrects KIN14's box and lifts F1 above 0.90 on videos it has not seen.
+- Detector: YOLOv8n with the P2 level, imgsz 1152, one class; input B = grey frame t, 128 + 2 (t - (t-1)), 128 + 2 (t - (t-2))
+  (frame dynamics of arXiv 2505.04917, Anti-UAV 2025); A = the plain frame. Data: every 3rd labelled frame of the 21 clean videos
+  + "no target" frames, 8744 images (`det_data.py`), folds by video; 15 epochs = 65 min (`det_train.py`).
+- Fold 0 (held out 00, 06, 13, 20), benchmark hit rule, the detector's most confident box as the answer (no click, no memory),
+  `det_eval.py`: B 0.871 (target found on 84 % of its frames, 0.11 boxes off the target a frame; found on 68 % of the frames where
+  neither KIN14 nor SAMURAI hits), A 0.747 (video 20, target 10 px: found on 35 % against 67 %). KIN14 on these 4 videos 0.902.
+  The mAP50 of the training log (0.55) hides this: IoU 0.5 on a 10 px box breaks at a 2-3 px shift.
+- Pair, offline from the saved boxes (`det_combine.py`): JUDGE (KIN14's box while a detection lies on it; else a detection with
+  conf >= 0.5 elsewhere) 0.934 (00 0.979, 06 0.911, 13 0.622 -> 0.824, 20 0.966); "detector leads from the click, KIN14 while it is
+  silent" 0.935. Gate x 1.5-3, conf 0.35-0.5: 0.933-0.943; conf 0.7 for the switch: 0.913.
+- Not proven: 4 videos of 16, the rules were chosen on the same 4; no speed of the pair in the app.
+- Next: a new model name in the app (KIN14 + detector judge), bench on 00 06 13 20 only (the other videos are in the training data).
+  Three more fold trainings (3 h 20 min) were proposed and refused by the user as a waste of time - build first.

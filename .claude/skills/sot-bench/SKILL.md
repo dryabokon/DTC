@@ -33,9 +33,10 @@ Live video holds while a benchmark runs (fair timings) and resumes by itself. On
   ground truth; made by `python src/exp_hud_clean.py`). A tracker of small bright blobs sticks to glyphs (KIN8 0.577 with HUD,
   0.727 without; NCCM 0.815 / 0.829, exact click, laptop x86) - say which of the two folders a number is from.
 
-**Reading a run**: models table (precision, recall, F1, fps), F1 by video, then per video two Gantt charts side by side
-(left recall: turquoise hit / red miss; right precision: green hit / orange false positive; white tick = the tracker
-dropped its box) and one clip `video/<seq>__<model>.mp4` (left half recall boxes, right half precision boxes).
+**Reading a run**: models table (precision, recall, F1, fps), F1 by video, then the player: one video at a time, top to
+bottom (user, 2026-11-28: not side by side) - the clip `video/<seq>__<model>.mp4` (left half recall boxes, right half precision
+boxes), under it the recall Gantt (turquoise hit / red miss) over the precision Gantt (green hit / orange false positive; white
+tick = the tracker dropped its box), all at the card's width, a playhead line at the clip's frame.
 Typical picture: precision ~0.97+, recall limited by losses the tracker never recovers from (no re-detection yet).
 
 **Facts worth knowing**

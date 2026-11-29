@@ -78,6 +78,25 @@ difference under ~0.01 is nothing, and a per-video difference needs the same fra
 these 16 (from 0025 / 0027 / 0031): NCCM 0.861, KIN8 0.774, KIN13 0.785, KIN10 0.882, KIN14 0.885. steady2 below is kept but is not the
 main set: its cuts gave +0.001 (KIN14 0.886, bench 0036).
 
+**Time, said BEFORE the start**: the 12-click shake of the whole main set (`--preset hits --shake`, 21 videos, 252 tasks) is estimated
+by the app at ~8 h 55 min on the laptop - the user refused it (2026-11-28, run 0037 cancelled). Name the estimate before starting
+anything over ~30 min and offer the short variant (exact click on the set, or shake on a few videos, ~25 min per video).
+
+**4f. Reversed set (diagnosis, not a version)**: `videos/full_truncated_clean_rev` = the 16 benchmark videos played backwards with
+their labels, built by `runs/kin_eval/tools/reverse_set.py full_truncated_clean 00 03 ...` (same encoder as exp_steady). Question it
+answers: the rate of NEW losses grows ~10 x from the first fifth of a clip to the last (KIN14, runs 0031 / 0036: 2 -> 23-27 loss
+starts per 1000 held frames) - is it the tracker ageing since the click, or the late frames being hard? Reversed, the late frames
+come right after the click.
+Answer (bench 0038, journal E16): the late frames are hard, the tracker does not age - reversed, 8 of 16 videos miss in the same zone of
+the original video (parts 5-9 of 10) and then run cleanly on the original beginning; 5 of 16 lose the target and never return (pooled
+F1 0.779 vs 0.885 forward). Target size does not explain the zone. Per-video map of misses along the original video: the snippet in E16's
+analysis (frames.csv of both runs, reversed one flipped). Do not tune on reversed videos; open: what is in the hard zone, undoing a loss.
+Loss split of KIN14 (journal E17, `runs/kin_eval/tools/loss_split.py <run> [<run with KIN13>]`): near / far / none are about a third each in
+both directions, 23 episodes >= 1 s on the 16 forward videos, 23 % of the misses are flicker < 1 s - no single lever, do not pick videos by eye.
+Backward check as a sign of a wrong box (`fb_check.py <run> <out.jsonl>`): 82.5 % of far stretches at 5 % alarms on hits, but 49 % alarms right
+after a correct return and blind to a box that has sat on the wrong object > 2 s - it sees a change of object. No version made on it.
+Before reading a 'forward = reversed' pattern as hard frames, rule out the labels (most rows are src=track); the user vouched for them here.
+
 **4e. The second set: `videos/full_truncated_clean_steady2`** (user, 2026-11-28; replaces the automatic `..._steady`). 21 videos, the
 cuts and the dropped videos chosen by the user by eye: `src/configs/steady2.json`, built by `python src/exp_steady.py --plan
 src/configs/steady2.json` (untouched videos are copied byte for byte). Benchmark on it: the 16 videos 00 03 05 06 07 08 09 10 11
@@ -86,6 +105,19 @@ src/configs/steady2.json` (untouched videos are copied byte for byte). Benchmark
 the full comparison (5 models, ~1 h) only when asked. A version is accepted only when its gain shows on both sets.
 Break tools: `break_after.py`, `break_ceiling.py` (what instant re-acquisition after the cuts would give), `reacq_trace.py` (why NCCM is
 silent), `bench_line.py` (one video as a line per model), `kin_peek.py` (KIN from the inside around the target).
+
+**4g. Heavy off-the-shelf tracker (screening, not a model of the app)**: `runs/kin_eval/tools/ext_samurai.py <bench run> <checkpoint> <out>
+[seq ...]` with `runs/ext/venv_sam` (setup: `runs/ext/setup_sam.sh`) - SAMURAI on the tasks of a bench run, same click and hit rule.
+ONE run at a time (8 GB card, 31 GB RAM). Git Bash turns an argument `/08` into a path - write `clean/08`. Result (E18): base_plus
+0.870 at 6.5 fps, large 0.772 (takes a neighbour object at the click on 10 px targets); not real time -> dropped.
+
+**4h. The target detector and the pair (E19)** - all in `runs/kin_eval/tools/`, data and weights in `runs/det/`:
+`det_data.py` (images A = frame, B = frame + 2 frame differences; folds by video) -> `det_train.py <A|B> <fold> <epochs>` (65 min for 15
+epochs, YOLOv8n-P2, 6.1 GB) -> `det_eval.py <A|B> <best.pt> <fold>` (held-out videos, benchmark hit rule, writes eval.jsonl) ->
+`det_combine.py <eval.jsonl>` (rules with KIN14 from saved boxes, seconds). Read the detector by the benchmark hit rule, not by mAP50
+(10 px boxes: 0.55 mAP50 was 84 % of targets found). B beats A (0.871 / 0.747): keep the differences. A detector's numbers count only
+on videos outside its training fold. Do not propose a training whose answer is already known or does not change the next step
+(user, 2026-11-29: "слишком много обучаешь, трата времени") - the agreed thing is built first, measured finer after.
 
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
