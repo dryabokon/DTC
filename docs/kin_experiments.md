@@ -491,3 +491,13 @@ is not higher, and the mean is higher on most videos.
   F1 0.934 against KIN14 0.902 on the 4 videos the detector has not seen (00, 06, 13, 20), exact click. The judge only chooses the
   box to show; KIN14 inside is not told.
 - Weights are not in git: `runs/det/train/B_f0_n/weights/best.pt` (or `DTC_TARGET_DET`).
+- Result, 4 unseen videos (bench 0040, KIN14 beside KIN17): 0.902 -> 0.934 (P 0.914 -> 0.934, R 0.889 -> 0.935), as predicted offline.
+  193 of the 198 frames won are video 13 (0.621 -> 0.823); 00 / 06 / 20: 0, 5, 3 boxes changed.
+- The 16 reference videos (bench 0041, KIN17 alone; KIN14 from 0031): 0.885 -> 0.906. This is a CEILING, not a score: the detector was
+  trained on 12 of the 16, and on those 12 the gain is only 0.879 -> 0.894 (05 +0.056, 15 +0.049, 24 +0.070, 08 / 10 +0.015; 03, 07, 11,
+  16, 17, 21: 0.000 +- 0.002 although the detector has seen them).
+- Speed, KIN17 alone, laptop RTX 3080: median 48 ms = 21 fps (videos are 24 fps); KIN14 12-22 ms on most videos: the detector adds ~30 ms.
+- Excluded videos, never seen by the detector (`runs/kin_eval/tools/bench_files.py`, stopped by the user's question on video 25): 04 0.636 ->
+  0.577 (the judge takes another object right after the click and at 1370-1396), 12 0.900 -> 0.919, 18 0.650 -> 0.861, 22 0.773 -> 0.769.
+- Decision: KIN17 is NOT accepted - at best +0.021 on the reference set and below real time. It stays in the code. No more fold
+  trainings for this rule: their honest number cannot exceed 0.906. The user's verdict on the day: no gain, no real time.
