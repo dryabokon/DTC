@@ -16,6 +16,11 @@ frames) and KIN8 hits on 8 % of the target frames where NCCM does not; the two f
             its "the target cannot have moved that far" gate (Reacq.on_break). Bench 0028: after the cuts the trackers are
             not on a wrong object, they are silent for 10-80 frames and then find the right one.
 
+    KIN17   KIN14 + the trained target detector (utils_detector_target, E19 / E20) as a judge of the shown box: KIN14's box
+            while a detection lies on it; when none does and a confident detection (>= JUDGE_HI) is elsewhere - that detection;
+            else KIN14's box as it is. The judge only chooses the box to show, KIN14 inside runs as it did (offline from saved
+            boxes, det_combine.py: 0.902 -> 0.934 on the 4 videos the detector has not seen). Needs a GPU and the weights.
+
 Interface as utils_tracker_sot.Tracker_SOT for bench_worker: start, update, is_active, stop_reason, model."""
 import cv2
 import numpy as np
@@ -31,8 +36,11 @@ COMBO_MODELS = {'KIN10': {'label': "KIN10: NCCM, and KIN8's box while NCCM shows
                 'KIN14': {'label': "KIN14: KIN10 with KIN13 in place of KIN8 (NCCM's box, KIN13's while NCCM shows none)", 'pi_ms': 110,
                           'main': 'NCCM', 'aid': 'KIN13', 'teach': False},
                 'KIN16': {'label': "KIN16: KIN14 with KIN15 in place of KIN13 (NCCM's box, KIN15's while NCCM shows none)", 'pi_ms': 110,
-                          'main': 'NCCM', 'aid': 'KIN15', 'teach': False}}
+                          'main': 'NCCM', 'aid': 'KIN15', 'teach': False},
+                'KIN17': {'label': "KIN17: KIN14 + the trained target detector as a judge (KIN14's box while a detection lies on it, else a confident detection)",
+                          'pi_ms': 140, 'main': 'NCCM', 'aid': 'KIN13', 'teach': False, 'judge': True}}
 TEACH_AFTER = 12                     # frames in a row NCCM must have shown a box before it corrects KIN
+JUDGE_LO, JUDGE_HI = 0.25, 0.5       # detections that can confirm the box / a detection that can replace it (det_combine.py: 0.933-0.943 over 0.35-0.5)
 BREAK_CORR, BREAK_JERK, BREAK_RESP = 0.5, 20.0, 0.15     # as src/exp_steady.image_events: 'broken' and 'jerk' (frames at 1/4 size)
 # ----------------------------------------------------------------------------------------------------------------------
 class Combo:
@@ -43,6 +51,10 @@ class Combo:
         self.aid = utils_tracker_kin.Kin(spec['aid'], models_dir, fps)
         self.stop_reason, self.active, self.shown, self.run = None, False, None, 0
         self.small, self.win, self.breaks = None, None, 0
+        self.det, self.judged = None, {'kept': 0, 'det': 0, 'none': 0}
+        if spec.get('judge'):
+            import utils_detector_target                    # ultralytics + torch: only for the models that use the detector
+            self.det = utils_detector_target.TargetDetector()
 # ----------------------------------------------------------------------------------------------------------------------
     @property
     def is_active(self):
@@ -52,6 +64,8 @@ class Combo:
         ok = self.main.start(frame, box)
         self.aid.start(frame, box)
         self._broke(frame)
+        if self.det is not None:
+            self.det.reset(frame)
         self.active, self.run = bool(ok) or self.aid.is_active, 0
         return self.active
 # ----------------------------------------------------------------------------------------------------------------------
@@ -79,7 +93,23 @@ class Combo:
             self._teach(a)
         self.shown = self.spec['main'] if a is not None else (self.spec['aid'] if b is not None else None)
         self.stop_reason = self.main.stop_reason if a is None else None
-        return (a, sa) if a is not None else (b, sb)
+        box, s = (a, sa) if a is not None else (b, sb)
+        return self._judge(frame, box, s) if self.det is not None else (box, s)
+# ----------------------------------------------------------------------------------------------------------------------
+    def _judge(self, frame, box, s):
+        """The detector chooses the box to show (the rule JUDGE of det_combine.py, unchanged); the trackers are not told."""
+        D = [d for d in self.det.detect(frame) if d[4] >= JUDGE_LO]
+        ctr = lambda q: ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2)
+        side = lambda q: max(8.0, ((q[2] - q[0]) * (q[3] - q[1])) ** 0.5)
+        on = lambda d: np.hypot(ctr(d)[0] - ctr(box)[0], ctr(d)[1] - ctr(box)[1]) <= max(side(box), side(d))
+        if box is not None and any(on(d) for d in D):
+            self.judged['kept'] += 1
+            return box, s
+        if D and D[0][4] >= JUDGE_HI:
+            self.judged['det'] += 1; self.shown = 'DET'
+            return [int(round(v)) for v in D[0][:4]], D[0][4]
+        self.judged['none'] += 1
+        return box, s
 # ----------------------------------------------------------------------------------------------------------------------
     def _teach(self, box):
         """NCCM follows the target: KIN's target becomes its confirmed track inside NCCM's box (nothing to do when it is)."""

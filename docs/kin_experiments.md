@@ -485,3 +485,9 @@ is not higher, and the mean is higher on most videos.
 - Not proven: 4 videos of 16, the rules were chosen on the same 4; no speed of the pair in the app.
 - Next: a new model name in the app (KIN14 + detector judge), bench on 00 06 13 20 only (the other videos are in the training data).
   Three more fold trainings (3 h 20 min) were proposed and refused by the user as a waste of time - build first.
+
+## E20 - KIN17: KIN14 + the target detector as a judge, in the app (2026-11-29, laptop RTX 3080)
+- Hypothesis: the rule JUDGE of E19 run live (`utils_tracker_combo` KIN17 + `utils_detector_target`) repeats the offline number:
+  F1 0.934 against KIN14 0.902 on the 4 videos the detector has not seen (00, 06, 13, 20), exact click. The judge only chooses the
+  box to show; KIN14 inside is not told.
+- Weights are not in git: `runs/det/train/B_f0_n/weights/best.pt` (or `DTC_TARGET_DET`).
