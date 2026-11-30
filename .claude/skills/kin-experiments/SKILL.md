@@ -119,6 +119,22 @@ epochs, YOLOv8n-P2, 6.1 GB) -> `det_eval.py <A|B> <best.pt> <fold>` (held-out vi
 on videos outside its training fold. Do not propose a training whose answer is already known or does not change the next step
 (user, 2026-11-29: "слишком много обучаешь, трата времени") - the agreed thing is built first, measured finer after.
 
+**4i. KIN17 = KIN14 + the detector as a judge (E20, 2026-11-29) - NOT accepted.** `src/utils_detector_target.py` (weights not in git:
+`runs/det/train/B_f0_n/weights/best.pt` or `DTC_TARGET_DET`) + `utils_tracker_combo` flag `judge`. Reference table, 16 videos, exact click,
+laptop, run 0042 (0043 = the same + NCCM): NANO 0.744, NCCM 0.861, KIN14 0.885, KIN17 0.906 - a CEILING (the detector was trained on 12 of
+the 16; on those 12 only 0.879 -> 0.894, on the 4 unseen 0.902 -> 0.934, almost all of it video 13). Alone KIN17 runs 48 ms = 21 fps
+(videos: 24 fps), KIN14 ~16 ms. The user's verdict: a day lost, no gain, no real time. Lessons, apply them:
+- BEFORE a costly line (training, a new component) fix the stop rule: an offline ceiling on the 16 reference videos of at least +0.04 AND
+  real time (24 fps on the laptop), counted in <= 1 h from saved data. +0.03 on 4 videos was not worth a day.
+- The user compares on the 16 reference videos, one table, all models, visible in Runs. Give that table; a number on a subset is not an answer.
+- A learned part makes the reference number dishonest on its training videos: say so before training, plan the folds or new labelled videos.
+- Say the run time and what is on the GPU before starting; stop a run the moment it stops answering the user's question.
+Tools: `merge_runs.py <base run> <donor run> <model> [after]` - a new run folder = a copy of the base run + one model of another finished run
+(same tasks, nothing recomputed, visible in Runs; timings of the donor are from another run - do not compare them);
+`bench_files.py <out.jsonl> <models> <video.mp4> ...` - the benchmark's task and hit rule on files outside the store (check the lengths first:
+excluded 25 / 26 are 11.5 k / 7.7 k frames). Excluded videos, partial: 04 0.636 -> 0.577 (the judge takes another object right after the click),
+12 0.900 -> 0.919, 18 0.650 -> 0.861, 22 0.773 -> 0.769.
+
 **5. Decide by the rule fixed in advance**: the new version is accepted if, on every dev video, its WORST case is not lower by
 more than 0.02 and its spread (sd) is not higher, and its mean is higher on the majority of videos. A higher mean alone
 does not count - one click's number is luck. Report "by the letter" honestly and add what the letter hides: KIN6 passed

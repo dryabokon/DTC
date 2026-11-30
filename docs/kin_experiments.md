@@ -501,3 +501,8 @@ is not higher, and the mean is higher on most videos.
   0.577 (the judge takes another object right after the click and at 1370-1396), 12 0.900 -> 0.919, 18 0.650 -> 0.861, 22 0.773 -> 0.769.
 - Decision: KIN17 is NOT accepted - at best +0.021 on the reference set and below real time. It stays in the code. No more fold
   trainings for this rule: their honest number cannot exceed 0.906. The user's verdict on the day: no gain, no real time.
+- Reference table in one run (bench 0042: NANO, KIN14, KIN17 side by side; 0043 = 0042 + NCCM copied from 0025 by
+  `runs/kin_eval/tools/merge_runs.py`, nothing recomputed), 16 videos, exact click, laptop: NANO 0.744 (P 0.968, R 0.604), NCCM 0.861,
+  KIN14 0.885, KIN17 0.906 (ceiling). The steps: re-acquisition +0.117, KIN13 beside NCCM +0.024 (videos 20 and 24), the detector <= +0.021.
+- Rule from now on: a costly line starts only with an offline ceiling >= +0.04 on the 16 videos and real time, counted from saved data.
+  Next: a table of KIN14's 23 long loss episodes (what happened, what would fix it) before any new version.
