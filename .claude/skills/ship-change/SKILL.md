@@ -16,6 +16,7 @@ stay runnable side by side in the Benchmark tab.
    python -m unittest discover -s tests/unit -t .        # some tests skip without torch / PyAV - fine
    dtc test smoke --local                                 # the app on this x86 laptop (working tree, no commit needed)
    node --check src/static/bench.js                       # after JS edits
+   ruff check .                                           # pyproject.toml [tool.ruff]: syntax + pyflakes, must stay clean (pip install ruff)
    ```
    x86-only changes (laptop launcher, Windows cameras, local harness) end here: `dtc test ... --local` is their test.
 4. **Commit + push** (message: what and why; end with the attribution line the session asks for), then

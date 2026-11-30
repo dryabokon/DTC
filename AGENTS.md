@@ -67,7 +67,7 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 ## Testing ladder
 
 1. local: `python -m unittest discover -s tests/unit -t .` (some tests skip without torch / PyAV), or `dtc test unit --local`
-   (the x86 venv, nothing skips) — seconds.
+   (the x86 venv, nothing skips) — seconds. `ruff check .` (config in `pyproject.toml`) stays clean.
 2. `dtc test unit` — the same on the Pi.
 3. `dtc test smoke --local` (x86, working tree, no commit needed) while iterating; `dtc test smoke` (Pi) before every push
    that touches `src/`: app start, frames, SOT models, benchmark API, pause, detection. Local runs → `runs/<suite>_x86/`.

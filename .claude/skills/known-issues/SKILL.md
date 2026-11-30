@@ -33,4 +33,9 @@ description: Gotchas in the DTC repo and its Windows/WSL/Raspberry Pi setup that
 - **Benchmark: one at a time, and do not rewrite its videos while it runs.** A second `dtc bench run` waits / refuses;
   re-rendering a video the running benchmark reads can feed it a truncated file. Check `runs/bench_x86/NNNN/progress.json`
   (`state`) first. A worker that died leaves `RUNNING` behind (0017): its pid is gone.
+- **NumPy 2 breaks `tools/`**: `tools/tools_IO.py` uses `numpy.chararray` (gone in NumPy 2). Any env without torch's pin
+  (a fresh venv, CI) drifts to NumPy 2 through matplotlib / scipy - pin `numpy<2` there, as `requirements_x86.txt` does.
+- **SDLC360 scans** (`D:/source/digits/SDLC360`) compare against the commit they assessed (usually `main`). Branch the fixes
+  from that commit, or unrelated feature-branch commits show up as regressions (2026-11-30: `test.ratio`). Finish each
+  finding (commit + re-check) before the next one; never leave half-done files behind.
 - **`pi.py find` behind the VPN** tries only the cached address through WSL; with a new address it reports "not found".
