@@ -9,7 +9,6 @@ Licenses: MOT15 CC BY-NC-SA 3.0 (non-commercial); VisDrone (Voxel51 mirror of th
 academic use per the authors; Anti-UAV project MIT. Not for redistribution as our own material.
 """
 import configparser
-import io
 import json
 import os
 import subprocess

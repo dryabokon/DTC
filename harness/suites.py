@@ -348,7 +348,6 @@ def _integration_sim(R, pi):
 def _app_fps(R, pi, name, args):
     """Processing capacity: every frame of a file once (--realtime false), --max_frames frames."""
     folder = f'{_app_folder(R, pi)}{name}/'
-    t0 = time.time()
     rc, out, _ = pi.sh(f'cd {PI_REPO} && timeout 600 {pi_app.APP_SCRIPT} {args} --realtime false --max_frames 300 --folder_runs {folder} > /tmp/dtc_{name}.log 2>&1; '
                        f'echo rc=$?; grep "| TOTAL" {folder}0001/df_time.csv', timeout=700)
     m = re.search(r'\|\s*TOTAL\s*\|(?:[^|]*\|){4}\s*([\d.]+)', out)

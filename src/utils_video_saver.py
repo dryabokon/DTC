@@ -83,7 +83,7 @@ class utils_video_saver:
         if not os.path.isfile(self.temp_path):
             return
 
-        print(f"Converting video ...")
+        print("Converting video ...")
         cmd_mid_compression = f"ffmpeg -i {self.temp_path} -c:v libx264 -crf 31 -preset ultrafast -y {self.video_path} 2>/dev/null"
         exit_code = os.system(cmd_mid_compression)
 
@@ -92,7 +92,7 @@ class utils_video_saver:
         else:
             if os.path.isfile(self.temp_path):
                 os.rename(self.temp_path, self.video_path.replace('.mp4', '.avi'))
-        print(f"Converted")
+        print("Converted")
         return
     # ----------------------------------------------------------------------------------------------------------------------
     def save_captured_video(self):

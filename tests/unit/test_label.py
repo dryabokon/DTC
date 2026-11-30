@@ -1,7 +1,7 @@
 """Label tab (utils_label): frame cache, key frames, clearing, absent, interpolation, tracking forward, labels saved next to the
 video and readable by the benchmark, resume, the store list. A synthetic video: a textured patch moving right over a fixed noise background."""
 import json, os, shutil, tempfile, time, unittest
-from tests.unit import _paths
+from tests.unit import _paths  # noqa: F401  (side effect: sys.path for src/ and tools/)
 import cv2
 import numpy as np
 import utils_label as UL

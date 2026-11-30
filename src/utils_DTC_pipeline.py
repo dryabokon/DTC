@@ -20,7 +20,7 @@ import tools_time_profiler
 # ----------------------------------------------------------------------------------------------------------------------
 from DL import utils_detector_yolo
 from DL import utils_classifier_yolo
-from DL import utils_tracker_deep_sort,utils_tracker_SiamFC,utils_tracker_KCF
+from DL import utils_tracker_deep_sort,utils_tracker_SiamFC
 from DL import utils_tracker_yolo
 import utils_tracker_sot
 import utils_tracker_cand
@@ -202,9 +202,7 @@ class Pipeliner:
         return
     # ----------------------------------------------------------------------------------------------------------------------
     def classify_image(self,image):
-        res = self.model_classify.predict(source=image, verbose=False, device=self.device)
-        class_id = res[0].probs.top1
-        conf = res[0].probs.top1conf.cpu().numpy()
+        self.model_classify.predict(source=image, verbose=False, device=self.device)
         return
     # ----------------------------------------------------------------------------------------------------------------------
     def get_hash(self,x):
@@ -262,7 +260,6 @@ class Pipeliner:
             for r, row in df_track.iterrows():
                 d1,d2,d3,d4 = abs(df_det['x1'] - row['x1']) , abs(df_det['y1'] - row['y1']) , abs(df_det['x2'] - row['x2'])  , abs(df_det['y2'] - row['y2'])
                 idx = numpy.argmin(d1+d2+d3+d4)
-                val = numpy.min(d1+d2+d3+d4)
                 df_track.iloc[r,-1] = idx
 
 
@@ -397,9 +394,6 @@ class Pipeliner:
 
 
         return image
-    # ----------------------------------------------------------------------------------------------------------------------
-    def get_hash(self,x):
-        return hashlib.sha256(str(x).encode('utf-8')).hexdigest()
     # ----------------------------------------------------------------------------------------------------------------------
     def draw_detects(self, image, rects, labels=None, colors=(0, 128, 255),w=1):
         if labels is None:

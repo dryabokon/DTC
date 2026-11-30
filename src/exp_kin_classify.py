@@ -16,7 +16,6 @@ import argparse
 import collections
 import json
 import os
-import re
 
 import numpy as np
 from sklearn.decomposition import PCA
@@ -196,7 +195,7 @@ def main():
             print(f'{key:22s} AUC all {R["auc_all"]:.3f} real {R["auc_real"]:.3f}  AP real {R["ap_real"]:.3f}  '
                   f'decision moments {R["decisions"]}: top-1 {R["top1"]:.3f} (real {R["top1_real"]:.3f})', flush=True)
             if best is None or (R['top1_real'], R['auc_real'] or 0) > (res['runs'][best]['top1_real'], res['runs'][best]['auc_real'] or 0):
-                best, bestS, bestX, bestCols = key, s, X, cols
+                best, bestS = key, s
     res['best'] = best
     # scores of the best run, for the histograms
     res['scores'] = {'target': [round(float(v), 2) for v, l in zip(bestS, y) if l == 1 and np.isfinite(v)],

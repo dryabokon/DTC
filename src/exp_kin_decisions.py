@@ -26,7 +26,7 @@ Features compare the candidate with a REFERENCE of the target; three references,
   age            frames between the reference and now
 
 Not in git: the output (runs/). Laptop numbers; the tracker's frame times are not measured here."""
-import os, sys, json, csv, glob, argparse, collections
+import os, sys, json, csv, argparse, collections
 import numpy as np
 import cv2
 

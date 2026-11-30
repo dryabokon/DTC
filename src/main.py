@@ -7,8 +7,6 @@ _this_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(_this_dir, '..', 'tools'))
 sys.path.append(os.path.join(_this_dir, 'configs'))
 # ----------------------------------------------------------------------------------------------------------------------
-import tools_IO
-# ----------------------------------------------------------------------------------------------------------------------
 import utils_sources
 # ----------------------------------------------------------------------------------------------------------------------
 # --list-sources must be handled before the config is built (config_base parses sys.argv and rejects unknown flags)

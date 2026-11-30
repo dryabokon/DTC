@@ -1,0 +1,12 @@
+# Tool settings only: DTC is not an installable package (venvs: infrastructure/build_me_*.{bat,sh} + requirements_*.txt).
+
+[tool.ruff]
+# AGENTS.md conventions: long lines (~150); the Pi runs Python 3.11
+line-length = 150
+target-version = "py311"
+# tools/ is the pinned submodule github.com/dryabokon/tools - linted in its own repository
+extend-exclude = ["tools", "research"]
+
+[tool.ruff.lint]
+# syntax errors + pyflakes (unused / undefined names, redefinitions): real bugs, not style
+select = ["E9", "F"]

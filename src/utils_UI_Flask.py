@@ -6,7 +6,6 @@ import logging
 import threading
 from flask import Flask, render_template, Response, request
 from werkzeug.serving import make_server
-import socket
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
 #----------------------------------------------------------------------------------------------------------------------
