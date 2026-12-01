@@ -58,6 +58,8 @@ start-up differences only in the launchers. Don't add `if platform` branches els
   in the Benchmark list), and the working state is committed BEFORE the logic changes — the user must be able to run the
   old version against the new one. (2026-11-27: KIN's choice logic was rewritten uncommitted; the bench-0018 version was lost.)
 - Never print, commit or send `.env` values. SSH to the Pi only after its host key matched `PI_HOSTKEY` (the harness does it).
+  `.claude/settings.json` enforces part of these rules for Claude Code (deny `.env`, ask before push / merge / reset /
+  rm -rf / edits in `videos/` `runs/` `datasets/`); change it together with this list. It guards only the Bash tool, not PowerShell.
 - Don't delete or overwrite data you did not create (`videos/`, user datasets, frames, runs). Copy into scratch first.
 - Don't change the user's VPN, routes or the Pi's network settings; never reactivate the Pi's only link remotely.
 - Don't change defaults (e.g. the default SOT model) on your own — ask. Say what a measurement really measured.

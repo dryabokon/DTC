@@ -37,5 +37,8 @@ description: Gotchas in the DTC repo and its Windows/WSL/Raspberry Pi setup that
   (a fresh venv, CI) drifts to NumPy 2 through matplotlib / scipy - pin `numpy<2` there, as `requirements_x86.txt` does.
 - **SDLC360 scans** (`D:/source/digits/SDLC360`) compare against the commit they assessed (usually `main`). Branch the fixes
   from that commit, or unrelated feature-branch commits show up as regressions (2026-11-30: `test.ratio`). Finish each
-  finding (commit + re-check) before the next one; never leave half-done files behind.
+  finding (commit + re-check) before the next one; never leave half-done files behind. Now served at http://127.0.0.1:8360
+  (`curl -s .../guide`): `/api/findings?repo=D:/source/digits/DTC&branch=<b>`, `/api/handoff`, scanner `sdlc.pyz scan .
+  --ref working-copy --send ...`, then `/api/verify?before=&after=` decides closed.
+- **ruff is not installed** in `.venv` nor the system Python (2026-12-01): `pip install ruff` before `ruff check .`.
 - **`pi.py find` behind the VPN** tries only the cached address through WSL; with a new address it reports "not found".
