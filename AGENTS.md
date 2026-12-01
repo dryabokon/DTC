@@ -76,6 +76,10 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 4. `dtc test integration [--sim] [--local]`, `dtc test quality` (Pi only) — when sources, grabbers or SOT loss rules change.
 5. UI changes: open the page in Chrome and look (a syntax check misses runtime errors); `node --check src/static/bench.js`.
 
+CI (`.github/workflows/ci.yml`, GitHub Actions) runs step 1 on every push / pull request with light dependencies: tests
+that need torch, onnxruntime or videos in `videos/` (not in git) skip there. Green CI does not replace steps 1-5.
+A test that needs a store video must `skipUnless` that video exists (see `tests/unit/test_sources.py`).
+
 ## Conventions
 
 - Python: long lines (~150), `# ---...---` separators between functions, docstrings say *why*; English in code and UI.

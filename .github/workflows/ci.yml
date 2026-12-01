@@ -1,0 +1,35 @@
+# CI: lint + unit tests on every push and pull request.
+# Light dependencies only (no torch / onnxruntime / GPU): the tests that need them skip, as they do locally without them.
+# The video store videos/ is not in git, so the tests that need real videos skip too; smoke / integration stay on the
+# laptop and the Pi (dtc test ...), see AGENTS.md "Testing ladder".
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true            # tools/ (public github.com/dryabokon/tools)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'      # the Pi and the x86 venv run 3.11
+
+      - name: Install
+        # versions as in infrastructure/requirements_x86.txt and the x86 venv (av, scipy are not pinned there)
+        run: python -m pip install "numpy<2" opencv-python-headless==4.10.0.84 pandas==2.2.2 scipy==1.15.3 tqdm==4.66.4 av==17.1.0 ruff==0.17.6
+
+      - name: ruff
+        run: ruff check .
+
+      - name: unit tests
+        run: python -m unittest discover -s tests/unit -t . -v

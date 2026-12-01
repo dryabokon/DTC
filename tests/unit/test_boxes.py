@@ -1,13 +1,18 @@
 """Click-to-track box geometry (Pipeliner.click_to_box / clamp_box)."""
 import unittest
 from tests.unit import _paths  # noqa: F401
-import utils_DTC_pipeline as P
+MISSING = ''
+try:                                    # the pipeline imports the YOLO detector (torch, ultralytics); CI installs neither
+    import utils_DTC_pipeline as P
+except ImportError as e:
+    P, MISSING = None, str(e)
 
 
 class Cfg: sot_box_ratio = 0.10
 class Dummy: config = Cfg()
 
 
+@unittest.skipIf(P is None, f'utils_DTC_pipeline not importable: {MISSING}')
 class TestBoxes(unittest.TestCase):
     def test_click_box_is_ratio_of_frame_and_centred(self):
         x1, y1, x2, y2 = P.Pipeliner.click_to_box(Dummy(), (400, 300), (600, 800, 3))

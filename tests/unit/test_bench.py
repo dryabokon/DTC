@@ -5,6 +5,9 @@ import utils_bench as B
 import bench_worker as BW
 
 
+# the default / preset sequences (campus, drone_ir) are videos in the store videos/, which is not in git (CI has none)
+@unittest.skipUnless(all(os.path.isdir(os.path.join(_paths.REPO, 'videos', *p.split('/'))) for p in ('mot15/PETS09-S2L1', 'antiuav/IR')),
+                     'needs the videos campus + drone_ir in videos/ (not in git)')
 class TestSettings(unittest.TestCase):
     def test_presets_normalize(self):
         for k in B.PRESETS:

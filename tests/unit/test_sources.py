@@ -3,20 +3,27 @@ import os, unittest
 from tests.unit import _paths  # noqa: F401
 import utils_sources as S
 
+# campus / oxford are real videos in the store videos/, which is not in git (CI has none): those tests need them
+HAS_STORE = all(os.path.isdir(os.path.join(S.VIDEOS_DIR, *S.ALIASES[a].split('/'))) for a in ('campus', 'oxford'))
+needs_store = unittest.skipUnless(HAS_STORE, 'needs the videos campus + oxford in videos/ (not in git)')
+
 
 class TestSources(unittest.TestCase):
+    @needs_store
     def test_aliases_resolve_to_files(self):
         for alias in ('campus', 'oxford'):
             name, source, gt = S.resolve_source(alias)
             self.assertEqual(name, alias)
             self.assertTrue(os.path.isfile(source), source)
 
+    @needs_store
     def test_campus_has_ground_truth(self):
         self.assertTrue(S.resolve_source('campus')[2].endswith('gt.txt'))
 
     def test_url_passes_through(self):
         self.assertEqual(S.resolve_source('rtsp://10.0.0.1:8554/x'), ('rtsp://10.0.0.1:8554/x',) * 2 + (None,))
 
+    @needs_store
     def test_unknown_source_is_an_error_listing_names(self):
         with self.assertRaises(ValueError) as e:
             S.resolve_source('no-such-thing')
@@ -26,11 +33,13 @@ class TestSources(unittest.TestCase):
         with self.assertRaises(ValueError):
             S.resolve_source('  ')
 
+    @needs_store
     def test_apply_to_config_marks_live_and_offline(self):
         class C: pass
         c = C(); S.apply_to_config(c, 'campus'); self.assertTrue(c.exp_name.startswith('[offline]'))
         c = C(); S.apply_to_config(c, 'rtsp://h/x'); self.assertTrue(c.exp_name.startswith('[live]'))
 
+    @needs_store
     def test_list_sources_has_presets_first_cameras_before_files(self):
         names = [s['name'] for s in S.list_sources()]
         self.assertIn('campus', names)
