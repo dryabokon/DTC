@@ -66,6 +66,21 @@ start-up differences only in the launchers. Don't add `if platform` branches els
 - A benchmark or full test makes the Pi's fan loud; stop what you started (`dtc pi stop`, `dtc bench cancel`) when done.
   Same on the laptop (`dtc local stop`). Numbers from the laptop are not Pi numbers: say which platform measured them.
 
+## AI usage policy
+
+For people and agents alike; the hard rules above still apply.
+
+- Tools: coding agents (Claude Code, Codex) and chat assistants may read and change this repository. They work through
+  this file, `.claude/settings.json` and the skills; a new tool is added here before it is used.
+- Data that must not reach an AI tool or any outside service: `.env` values (Pi password, host key, `GH_PAT`) and other
+  secrets; videos, frames and labels from `videos/` that are not public datasets (the ITC set, team labels) — agents may
+  process them locally (scripts, tests), but not paste or upload them to a chat, web page or external API.
+- Review: AI-written changes go on a feature branch and pass the testing ladder below (and CI) like any change; a person
+  reads the diff, pushes and merges — the agent does not push or merge on its own. A new algorithm is a new model name
+  (hard rules), so AI changes can be compared with the old version before anyone adopts them.
+- Claims: an agent says what a measurement really measured and on which platform; its word that something works does not
+  replace the test or the benchmark.
+
 ## Testing ladder
 
 1. local: `python -m unittest discover -s tests/unit -t .` (some tests skip without torch / PyAV), or `dtc test unit --local`
